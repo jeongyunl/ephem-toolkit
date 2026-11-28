@@ -6,13 +6,19 @@ import gc
 import os
 import re
 from collections.abc import Iterator
+from threading import Event
 from typing import Any, cast
 
 import numpy as np
 import pytest
 
 from ephem_toolkit.play_oem.ground_stations import GroundStation
-from ephem_toolkit.play_oem.oem_data_store import OemDataStore
+from ephem_toolkit.play_oem.oem_data_store import (
+    OemDataStore,
+    QueryRequest,
+    StoreQuery,
+    TimeCoverage,
+)
 from ephem_toolkit.play_oem.time_range import ResolvedTimeRange
 from ephem_toolkit.play_oem.time_unit import TimeUnit
 from ephem_toolkit.play_oem.views import ground_track
@@ -386,6 +392,189 @@ def test_ground_track_status_distinguishes_empty_query_states(
     finally:
         view.close()
         store.close()
+
+
+def test_ground_track_range_update_preserves_track_during_pending_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.lines import Line2D
+
+    store = OemDataStore()
+    epoch = store.begin(1)
+    context = StoreViewContext.capture(
+        store,
+        time_unit=TimeUnit.MINUTES,
+        plot_range=ResolvedTimeRange(10.0, 20.0),
+        coverage=(0.0, 30.0),
+    )
+
+    snapshot = store.snapshot()
+    pending_query = StoreQuery(
+        snapshot.epoch,
+        snapshot.revision,
+        snapshot.policy_revision,
+        (),
+        TimeCoverage((10.0, 20.0), (), False),
+    )
+    monkeypatch.setattr(
+        StoreViewContext,
+        "ground_track",
+        lambda self, **kwargs: pending_query,
+    )
+
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
+    view._store_binding.bind(context)
+    view._store_context = context
+    view._effective_plot_range = context.bounds_s
+    view._figure = Figure()
+    view._canvas = cast(Any, FigureCanvasAgg(view._figure))
+    view._axes = view._figure.add_subplot(111)
+    view._projection = ground_track._make_projection(view.projection_name, 0.0)
+
+    old_track = Line2D([1.0, 2.0], [3.0, 4.0])
+    view._axes.add_line(old_track)
+    view._track_artist_binding.artists = (old_track,)
+    view._track_artists = [old_track]
+    view._track_status_artist = view._axes.text(0.5, 0.5, "")
+    new_store = OemDataStore()
+
+    try:
+        view._update_track_artists()
+
+        assert view._track_artists == [old_track]
+        assert view._track_artist_binding.artists == (old_track,)
+        assert view._track_status_artist.get_text() == ""
+        assert not view._track_status_artist.get_visible()
+
+        new_store.begin(1)
+        new_context = StoreViewContext.capture(
+            new_store,
+            time_unit=TimeUnit.MINUTES,
+            plot_range=context.plot_range,
+            coverage=context.coverage,
+        )
+        view.update_from_store(new_context)
+        assert not view._track_artists
+        assert old_track not in view._axes.lines
+    finally:
+        view.close()
+        store.close()
+        new_store.close()
+
+
+@pytest.mark.parametrize("projection", ground_track.PROJECTION_NAMES)
+def test_ground_track_remains_visible_during_pan_and_after_query_finishes(
+    monkeypatch: pytest.MonkeyPatch, projection: str,
+) -> None:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    states = np.array(
+        [
+            [7_000_000.0, 0.0, 0.0, 0.0, 7_500.0, 0.0],
+            [0.0, 7_000_000.0, 0.0, -7_500.0, 0.0, 0.0],
+            [-7_000_000.0, 0.0, 0.0, 0.0, -7_500.0, 0.0],
+        ]
+    )
+    context = make_store_context([0.0, 10.0, 20.0], states, TimeUnit.MINUTES)
+    store = context.store
+    bounds = context.bounds_s
+    assert bounds is not None
+    store.ground_track(context.snapshot, bounds, wait=True)
+    original_query = store.ground_track
+    started, release = Event(), Event()
+    notices: list[Any] = []
+    unsubscribe = store.subscribe(notices.append)
+
+    def blocked_query(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("wait"):
+            started.set()
+            if not release.wait(10.0):
+                raise TimeoutError("ground track prefetch was not released")
+        return original_query(*args, **kwargs)
+
+    monkeypatch.setattr(store, "ground_track", blocked_query)
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
+    view.projection_name = projection
+    view._store_binding.bind(context)
+    view._store_context = context
+    view._effective_plot_range = context.bounds_s
+    view._figure = Figure()
+    canvas = FigureCanvasAgg(view._figure)
+    view._canvas = cast(Any, canvas)
+    view._axes = view._figure.add_subplot(111)
+
+    try:
+        view._draw_map()
+        canvas.draw()
+        old_x = np.asarray(view._track_artists[0].get_xdata()).copy()
+
+        view._pan_map(20.0, 0.0)
+        assert started.wait(5.0)
+        assert view._track_artists
+        assert all(artist in view._axes.lines for artist in view._track_artists)
+        assert not np.allclose(old_x, view._track_artists[0].get_xdata())
+        for _ in range(2):
+            view._pan_map(20.0, 0.0)
+            assert view._track_artists
+            assert all(artist in view._axes.lines for artist in view._track_artists)
+        canvas.draw()
+
+        future = store.prefetch(
+            context.snapshot,
+            QueryRequest(
+                "ground-track",
+                bounds,
+                center_longitude_deg=view.center_longitude_deg,
+            ),
+        )
+        release.set()
+        future.result(timeout=10.0)
+        assert any(getattr(notice, "tier", None) == "ground-track" for notice in notices)
+        view.update_from_store(context)
+        assert view._store_track_query is not None
+        assert view._store_track_query.coverage.complete
+        assert view._track_artists
+        assert all(artist in view._axes.lines for artist in view._track_artists)
+        view._draw_map()
+        assert view._track_artists
+        assert all(artist in view._axes.lines for artist in view._track_artists)
+    finally:
+        release.set()
+        view.close()
+        unsubscribe()
+        store.close()
+
+
+def test_reprojected_track_splits_new_seam_and_preserves_single_point() -> None:
+    from matplotlib.figure import Figure
+
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
+    view._figure = Figure()
+    view._axes = view._figure.add_subplot(111)
+    view.center_longitude_deg = 30.0
+    view._projection = ground_track._make_projection("Equirectangular", 30.0)
+    previous_projection = ground_track._make_projection("Equirectangular", 0.0)
+    x, y = previous_projection(np.array([-170.0, -130.0]), np.zeros(2))
+    point_x, point_y = previous_projection(np.array([0.0]), np.array([0.0]))
+
+    try:
+        view._draw_reprojected_track(previous_projection, ((x, y), (point_x, point_y)))
+
+        assert len(view._track_artists) == 3
+        west_edge, _ = view._projection(-150.0, 0.0)
+        edge = abs(west_edge)
+        assert abs(view._track_artists[0].get_xdata()[-1]) == pytest.approx(edge)
+        assert abs(view._track_artists[1].get_xdata()[0]) == pytest.approx(edge)
+        assert view._track_artists[0].get_xdata()[-1] == pytest.approx(
+            -view._track_artists[1].get_xdata()[0]
+        )
+        assert view._track_artists[2].get_marker() == "o"
+        assert len(view._track_artists[2].get_xdata()) == 1
+    finally:
+        view.close()
 
 
 def test_ground_track_map_keeps_two_to_one_box_as_canvas_resizes() -> None:

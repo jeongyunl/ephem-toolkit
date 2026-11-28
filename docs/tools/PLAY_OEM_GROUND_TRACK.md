@@ -40,7 +40,8 @@ Center longitude is entered in degrees east and wraps to `[-180°, 180°)`. The 
 restores a full-world extent around the selected center. Use the Pan button, the zoom
 buttons, the mouse wheel, or the map scrollbars to navigate. Navigation applies only to the map
 panel and does not seek the playback timeline. The center control follows horizontal map
-navigation.
+navigation. While the track for a new center is being prepared, the map reprojects the
+previously displayed samples; the completed track then replaces this temporary preview.
 
 The selected minimum elevation is shared by open Ground Track panels and saved in the application
 state file. Projection, background, center longitude, and map extent are also saved and restored

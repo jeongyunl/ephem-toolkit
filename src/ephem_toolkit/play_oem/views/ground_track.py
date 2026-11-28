@@ -32,7 +32,7 @@ from ..ground_track import (
     split_ground_track_runs,
 )
 from ..matplotlib_helpers import create_figure
-from ..oem_data_store import GroundTrackGroups, StoreQuery
+from ..oem_data_store import GroundTrackGroups, LoadStatus, StoreQuery
 from ..time_range import ResolvedTimeRange
 from ..widgets import (
     FloatingMatplotlibLegend,
@@ -287,6 +287,13 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         """Refresh Ground Track data from a newer snapshot or plot range."""
         if self._store_context is None:
             raise RuntimeError("Ground Track view was not built from a store")
+        if (
+            self._store_context.store is not context.store
+            or self._store_context.snapshot.epoch != context.snapshot.epoch
+        ):
+            self._track_artist_binding.clear()
+            self._track_artists.clear()
+            self._store_track_query = None
         self._store_binding.bind(context)
         self._store_context = context
         self._effective_plot_range = context.bounds_s
@@ -489,6 +496,11 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         axes = self._axes
         current_time_s = self._last_time_s
         self._last_time_s = None
+        previous_projection = self._projection
+        previous_tracks = tuple(
+            (artist.get_xdata(), artist.get_ydata()) for artist in self._track_artists
+        )
+        self._track_artist_binding.clear()
         # Clearing and rebuilding the axes changes its limits several times.
         # Those are implementation details of the redraw, not map navigation;
         # do not let the x-limit callback reinterpret them as a new center.
@@ -584,6 +596,15 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             zorder=7,
         )
         self._update_track_artists()
+        if (
+            previous_projection is not None
+            and previous_tracks
+            and not self._track_artists
+            and self._effective_plot_range is not None
+            and self._store_track_query is not None
+            and not self._store_track_query.coverage.complete
+        ):
+            self._draw_reprojected_track(previous_projection, previous_tracks)
 
         self._marker = Line2D(
             [],
@@ -665,6 +686,46 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._figure.subplots_adjust(left=0.08, right=0.98, bottom=0.08, top=0.95)
         if current_time_s is not None:
             self.update(current_time_s)
+
+    def _draw_reprojected_track(
+        self, previous_projection: Any, tracks: Sequence[tuple[Any, Any]]
+    ) -> None:
+        """Reproject the bounded displayed samples while the new query runs."""
+        segments: list[tuple[np.ndarray, np.ndarray]] = []
+        markers: list[str | None] = []
+        for x, y in tracks:
+            longitude, latitude = previous_projection(x, y, inverse=True)
+            longitude = np.atleast_1d(np.asarray(longitude, dtype=float))
+            latitude = np.atleast_1d(np.asarray(latitude, dtype=float))
+            coordinates = GroundTrackCoordinates(
+                timestamps_s=np.arange(len(longitude), dtype=float),
+                latitude_rad=np.deg2rad(latitude),
+                longitude_rad=np.deg2rad(longitude),
+                segment_ids=np.zeros(len(longitude), dtype=np.int64),
+                source_frame="ITRF",
+            )
+            for run in split_ground_track_runs(coordinates, self.center_longitude_deg):
+                projected_x, projected_y = self._projection(
+                    np.rad2deg(run.longitude_relative_rad) + self.center_longitude_deg,
+                    np.rad2deg(run.latitude_rad),
+                    errcheck=True,
+                )
+                segments.append((np.asarray(projected_x), np.asarray(projected_y)))
+                markers.append("o" if len(run.timestamps_s) == 1 else None)
+        self._track_artists = list(
+            self._track_artist_binding.sync(
+                self._axes,
+                segments,
+                color="#3b5ccc",
+                linewidth=1.8,
+                markers=markers,
+                zorder=3,
+                label="Ground Track",
+            )
+        )
+        if self._track_artists and self._track_status_artist is not None:
+            self._track_status_artist.set_text("")
+            self._track_status_artist.set_visible(False)
 
     def _draw_legend(self, handles: Sequence[Line2D]) -> None:
         if self._legend_panel is not None:
@@ -1150,6 +1211,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
     def _update_track_artists(self) -> None:
         if self._axes is None or self._projection is None:
             return
+        had_track_artists = bool(self._track_artists)
         store_query = (
             None
             if self._store_context is None
@@ -1179,27 +1241,44 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                     )
                     segments.append((np.asarray(x), np.asarray(y)))
                     markers.append("o" if len(indices) == 1 else None)
-        track_artists = self._track_artist_binding.sync(
-            self._axes,
-            segments,
-            color="#3b5ccc",
-            linewidth=1.8,
-            markers=markers,
-            zorder=3,
-            label="Ground Track",
+        preserve_pending_track = bool(
+            had_track_artists
+            and segments == []
+            and store_query is not None
+            and not store_query.coverage.complete
+            and self._effective_plot_range is not None
         )
+        if preserve_pending_track:
+            track_artists = tuple(self._track_artists)
+        else:
+            track_artists = self._track_artist_binding.sync(
+                self._axes,
+                segments,
+                color="#3b5ccc",
+                linewidth=1.8,
+                markers=markers,
+                zorder=3,
+                label="Ground Track",
+            )
         self._track_artists = list(track_artists)
         if self._track_status_artist is not None:
             if self._effective_plot_range is None:
                 message = "Plot range does not overlap OEM coverage"
             elif store_query is None:
-                message = "Ground track data is loading"
+                message = "" if had_track_artists else "Ground track data is loading"
             elif not store_query.value:
-                message = (
-                    "Ground track data is loading"
-                    if not store_query.coverage.complete
-                    else "No ground track samples in plot range"
-                )
+                if not store_query.coverage.complete:
+                    snapshot_is_loading = (
+                        self._store_context is not None
+                        and self._store_context.snapshot.status is LoadStatus.LOADING
+                    )
+                    message = (
+                        ""
+                        if had_track_artists or not snapshot_is_loading
+                        else "Ground track data is loading"
+                    )
+                else:
+                    message = "No ground track samples in plot range"
             elif not store_query.coverage.complete:
                 message = "Ground track coverage is partial"
             else:
