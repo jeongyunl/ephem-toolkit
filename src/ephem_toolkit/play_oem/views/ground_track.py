@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -11,10 +11,7 @@ from typing import Any
 import numpy as np
 import wx
 from matplotlib import image as matplotlib_image
-from matplotlib.backends.backend_wxagg import (
-    FigureCanvasWxAgg,
-    NavigationToolbar2WxAgg,
-)
+from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
 from matplotlib.collections import LineCollection
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -33,6 +30,7 @@ from ..ground_track import (
     _ecef_to_wgs84_geodetic,
     split_ground_track_runs,
 )
+from ..widgets.matplotlib_panel import MatplotlibWxAggPanel
 from ..matplotlib_helpers import create_figure
 from ..oem_data_store import GroundTrackGroups, LoadStatus, StoreQuery
 from ..time_range import ResolvedTimeRange
@@ -99,42 +97,6 @@ def _scrollbar_center(
     overflow = max(0.0, 2 * world_half_extent - span)
     travel = _SCROLLBAR_TRAVEL - position if reverse else position
     return -world_half_extent + overflow * travel / _SCROLLBAR_TRAVEL + span * 0.5
-
-
-class GroundTrackToolbar(NavigationToolbar2WxAgg):
-    """Rotate the map during pan without translating its horizontal viewport."""
-
-    def __init__(
-        self, canvas: FigureCanvasWxAgg, on_pan: Callable[[float, float], None]
-    ):
-        self._map_canvas: FigureCanvasWxAgg = canvas
-        self._on_pan = on_pan
-        self._pan_pointer: tuple[float, float] | None = None
-        self._pan_motion_id: int | None = None
-        super().__init__(canvas)
-
-    def press_pan(self, event: Any) -> None:
-        if event.button != 1 or event.inaxes is None:
-            return
-        self.push_current()
-        self._pan_pointer = (event.x, event.y)
-        self._pan_motion_id = self._map_canvas.mpl_connect(
-            "motion_notify_event", self.drag_pan
-        )
-
-    def drag_pan(self, event: Any) -> None:
-        if self._pan_pointer is None or event.x is None or event.y is None:
-            return
-        previous_x, previous_y = self._pan_pointer
-        self._pan_pointer = (event.x, event.y)
-        self._on_pan(event.x - previous_x, event.y - previous_y)
-
-    def release_pan(self, event: Any) -> None:
-        if self._pan_motion_id is not None:
-            self._map_canvas.mpl_disconnect(self._pan_motion_id)
-            self._pan_motion_id = None
-            self.push_current()
-        self._pan_pointer = None
 
 
 def _make_projection(name: str, center_longitude_deg: float) -> Any:
@@ -318,6 +280,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._show_stations = True
         self._show_station_labels = False
         self._panel: wx.Panel | None = None
+        self._matplotlib_panel: MatplotlibWxAggPanel | None = None
         self._settings_panel: FloatingPanel | None = None
         self._legend_panel: FloatingMatplotlibLegend | None = None
         self._coordinate_panel: FloatingPanel | None = None
@@ -340,6 +303,8 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._station_label_artists: dict[str, Any] = {}
         self._station_selection_artist: Line2D | None = None
         self._map_press: tuple[float, float] | None = None
+        self._map_pan_pointer: tuple[float, float] | None = None
+        self._map_pan_motion_id: int | None = None
         self._center_control: wx.SpinCtrlDouble | None = None
         self._minimum_control: wx.SpinCtrl | None = None
         self._horizontal_scroll: wx.ScrollBar | None = None
@@ -546,18 +511,18 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._panel = panel
         self._figure = create_figure((9.0, 5.0), constrained_layout=False)
         self._axes = self._figure.add_subplot(111)
-        self._canvas = FigureCanvasWxAgg(panel, wx.ID_ANY, self._figure)
-        self._canvas.SetMinSize(DATA_VIEW_PANEL_MIN_SIZE)
-        toolbar = GroundTrackToolbar(self._canvas, self._pan_map)
-        toolbar.Realize()
-        toolbar.pan()
-        toolbar.Hide()
+        self._matplotlib_panel = MatplotlibWxAggPanel(
+            panel,
+            self._figure,
+            minimum_canvas_size=DATA_VIEW_PANEL_MIN_SIZE,
+        )
+        self._canvas = self._matplotlib_panel.canvas
         self._build_settings_controls(panel)
         self._build_floating_panels(panel)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         map_row = wx.BoxSizer(wx.HORIZONTAL)
-        map_row.Add(self._canvas, 1, wx.EXPAND)
+        map_row.Add(self._matplotlib_panel, 1, wx.EXPAND)
         sizer.Add(map_row, 1, wx.EXPAND)
         panel.SetSizer(sizer)
         self._canvas.mpl_connect("button_release_event", self._on_navigation_release)
@@ -1013,12 +978,29 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             and event.y is not None
         ):
             self._map_press = (float(event.x), float(event.y))
+            self._map_pan_pointer = (float(event.x), float(event.y))
+            if self._map_pan_motion_id is None:
+                self._map_pan_motion_id = self._canvas.mpl_connect(
+                    "motion_notify_event", self._on_map_drag
+                )
         else:
             self._map_press = None
+            self._map_pan_pointer = None
+
+    def _on_map_drag(self, event: Any) -> None:
+        if self._map_pan_pointer is None or event.x is None or event.y is None:
+            return
+        previous_x, previous_y = self._map_pan_pointer
+        self._map_pan_pointer = (float(event.x), float(event.y))
+        self._pan_map(float(event.x) - previous_x, float(event.y) - previous_y)
 
     def _on_map_release(self, event: Any) -> None:
         pressed = self._map_press
         self._map_press = None
+        if self._map_pan_motion_id is not None:
+            self._canvas.mpl_disconnect(self._map_pan_motion_id)
+            self._map_pan_motion_id = None
+        self._map_pan_pointer = None
         if (
             pressed is None
             or event.button != 1
@@ -1459,6 +1441,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._coordinate_panel = None
         self._coordinate_readout = None
         self._canvas = None
+        self._matplotlib_panel = None
         self._panel = None
         self._figure = None
         self._axes = None

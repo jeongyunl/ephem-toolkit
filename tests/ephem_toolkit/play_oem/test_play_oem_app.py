@@ -5,7 +5,6 @@ from __future__ import annotations
 import signal
 import time
 from collections.abc import Callable
-from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from threading import Event
 from types import SimpleNamespace
@@ -471,7 +470,6 @@ class FakeCanvas:
         self.callbacks: dict[int, tuple[str, Callable[..., object]]] = {}
         self.disconnected_callbacks: list[int] = []
         self._next_callback_id = 0
-        self.toolbar: FakeToolbar | None = None
 
     def draw(self) -> None:
         self.draw_count += 1
@@ -494,20 +492,6 @@ class FakeCanvas:
                 callback(event)
 
 
-class FakeToolbar:
-    def __init__(self, canvas: Any) -> None:
-        self.canvas = canvas
-        self.mode = ""
-        self.realized = False
-        canvas.toolbar = self
-
-    def Realize(self) -> None:
-        self.realized = True
-
-    def _wait_cursor_for_draw_cm(self):
-        return nullcontext()
-
-
 class FakeDataViewPanelHost:
     instances: list[FakeDataViewPanelHost] = []
 
@@ -528,7 +512,6 @@ class FakeDataViewPanelHost:
         self.panel_id = panel_id
         self.data_view_scroller = object()
         self.canvas = None
-        self.toolbar = None
         self.native_content = None
         self.focused = False
         self.destroyed = False
@@ -543,7 +526,6 @@ class FakeDataViewPanelHost:
 
     def set_matplotlib_content(self, plot_panel) -> None:
         self.plot_panel = plot_panel
-        self.toolbar = plot_panel.toolbar
         self.canvas = plot_panel.canvas
 
     def set_native_content(self, content) -> None:
@@ -849,20 +831,16 @@ def make_app(
         parent,
         figure,
         *,
-        toolbar_factory=None,
         preserve_aspect_ratio=False,
     ):
         canvas = _canvas(parent, -1, figure)
-        toolbar = toolbar_factory(canvas) if toolbar_factory is not None else None
         return SimpleNamespace(
             figure=figure,
             canvas=canvas,
-            toolbar=toolbar,
             preserve_aspect_ratio=preserve_aspect_ratio,
         )
 
-    monkeypatch.setattr(panel_management, "MatplotlibPanel", matplotlib_panel)
-    monkeypatch.setattr(panel_management, "NavigationToolbar2WxAgg", FakeToolbar)
+    monkeypatch.setattr(panel_management, "MatplotlibWxAggPanel", matplotlib_panel)
     monkeypatch.setattr(app.wx, "EVT_CLOSE", "close")
     monkeypatch.setattr(app.wx, "EVT_TIMER", "timer")
     monkeypatch.setattr(app.wx, "ID_ANY", -1)
@@ -1643,19 +1621,16 @@ def test_matplotlib_cursor_updates_use_full_redraw_not_partial_blits(
         parent,
         figure,
         *,
-        toolbar_factory=None,
         preserve_aspect_ratio=False,
     ):
         canvas = FigureCanvasAgg(figure)
-        toolbar = FakeToolbar(canvas) if toolbar_factory is not None else None
         return SimpleNamespace(
             figure=figure,
             canvas=canvas,
-            toolbar=toolbar,
             preserve_aspect_ratio=preserve_aspect_ratio,
         )
 
-    monkeypatch.setattr(panel_management, "MatplotlibPanel", agg_panel)
+    monkeypatch.setattr(panel_management, "MatplotlibWxAggPanel", agg_panel)
 
     player.start()
     opened = player._open_data_views["speed-altitude"]
@@ -1696,7 +1671,6 @@ def test_slow_redraw_skips_frames_and_catches_up_the_clock(
     )
     player.start()
     canvas = canvases[0]
-    assert canvas.toolbar is not None
 
     player._on_timer(SimpleNamespace())
     player._on_timer(SimpleNamespace())
@@ -2061,7 +2035,7 @@ def test_matplotlib_backend_does_not_load_vtk(
     player.close()
 
 
-def test_plot_click_seeks_and_respects_toolbar_modes_and_non_time_axes(
+def test_plot_click_seeks_and_ignores_non_time_axes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     player, data_views, canvases, _frames = make_app(
@@ -2070,7 +2044,6 @@ def test_plot_click_seeks_and_respects_toolbar_modes_and_non_time_axes(
     )
     player.start()
     canvas = canvases[0]
-    assert canvas.toolbar is not None
     click_event = SimpleNamespace(
         button=MouseButton.LEFT,
         inaxes=SimpleNamespace(
@@ -2088,24 +2061,6 @@ def test_plot_click_seeks_and_respects_toolbar_modes_and_non_time_axes(
     assert data_views[0].updated_times == [100.0, 160.0]
     assert player.workspace.current_utc
 
-    for toolbar_mode in ("pan/zoom", "zoom rect"):
-        canvas.toolbar.mode = toolbar_mode
-        canvas.emit(
-            "button_press_event",
-            SimpleNamespace(
-                button=MouseButton.LEFT,
-                inaxes=SimpleNamespace(
-                    name="rectilinear",
-                    _play_oem_time_origin_s=100.0,
-                    _play_oem_time_divisor_s=60.0,
-                    _play_oem_seek_enabled=True,
-                ),
-                xdata=1.5,
-            ),
-        )
-        assert player.clock.t_now == 160.0
-
-    canvas.toolbar.mode = ""
     for ignored_event in (
         SimpleNamespace(button=MouseButton.RIGHT, inaxes=click_event.inaxes, xdata=1.5),
         SimpleNamespace(button=MouseButton.LEFT, inaxes=None, xdata=1.5),

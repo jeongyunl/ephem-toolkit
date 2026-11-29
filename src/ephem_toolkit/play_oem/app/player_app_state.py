@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Protocol
 
 import wx
 from matplotlib.backend_bases import MouseEvent
-from matplotlib.backends.backend_wxagg import NavigationToolbar2WxAgg
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
 
 from .. import (
@@ -448,7 +447,7 @@ class PlayerAppState(
         *,
         data_view: base.DataView | None = None,
         preserve_aspect_ratio: bool = False,
-    ) -> tuple[FigureCanvasWxAgg | None, NavigationToolbar2WxAgg | None, int | None]: ...
+    ) -> tuple[FigureCanvasWxAgg | None, int | None]: ...
     def _size_opened_panel(
         self, name: str, panel: DataViewPanelHost, replacing: _OpenDataView | None
     ) -> None: ...
@@ -566,7 +565,6 @@ class PlayerAppState(
     def _on_plot_click(
         self,
         event: MouseEvent,
-        toolbar: NavigationToolbar2WxAgg,
         data_view: base.DataView | None = None,
     ) -> None: ...
     def _toggle_playback(self) -> None: ...

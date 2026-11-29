@@ -12,14 +12,11 @@ import wx
 from matplotlib import rcParams
 from matplotlib.axes import Axes
 from matplotlib.backend_bases import DrawEvent
-from matplotlib.backends.backend_wxagg import (
-    FigureCanvasWxAgg,
-    NavigationToolbar2WxAgg,
-)
+from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
-from .widgets.matplotlib_panel import MatplotlibPanel
+from .widgets.matplotlib_panel import MatplotlibWxAggPanel
 from .widgets.tooltips import set_tooltip, suppress_tooltips
 
 MATPLOTLIB_REDRAW_INTERVAL_S: float = 0.033
@@ -199,11 +196,10 @@ class DataViewPanelHost(wx.Panel):
         self._cursor_redraw_requested = False
         self._full_redraw_requested = False
         self._full_draw_scheduled = False
-        self._plot_panel: MatplotlibPanel | None = None
+        self._plot_panel: MatplotlibWxAggPanel | None = None
         self._canvas: FigureCanvasWxAgg | None = None
-        self._toolbar: NavigationToolbar2WxAgg | None = None
         self._native_content: wx.Window | None = None
-        self._native_plot_panels: tuple[MatplotlibPanel, ...] = ()
+        self._native_plot_panels: tuple[MatplotlibWxAggPanel, ...] = ()
         self._uses_constrained_layout = False
         self.data_view_scroller = wx.ScrolledWindow(
             self,
@@ -312,25 +308,16 @@ class DataViewPanelHost(wx.Panel):
         with suppress_tooltips():
             self.PopupMenu(self._actions_menu)
 
-    def set_matplotlib_content(self, plot_panel: MatplotlibPanel) -> None:
+    def set_matplotlib_content(self, plot_panel: MatplotlibWxAggPanel) -> None:
         """Install a standard Matplotlib panel in this data-view panel host."""
         if self._native_content is not None:
             raise RuntimeError("data-view panel already has native content")
         canvas = plot_panel.canvas
-        toolbar_window = plot_panel.toolbar
-        if toolbar_window is not None and not isinstance(
-            toolbar_window, NavigationToolbar2WxAgg
-        ):
-            raise TypeError("data-view panels require a Matplotlib navigation toolbar")
-        toolbar = toolbar_window
         self.content_sizer.Add(plot_panel, 1, wx.EXPAND)
         plot_panel.Bind(wx.EVT_MOUSEWHEEL, self._on_content_mousewheel)
         canvas.Bind(wx.EVT_MOUSEWHEEL, self._on_content_mousewheel)
-        if toolbar is not None:
-            toolbar.Bind(wx.EVT_MOUSEWHEEL, self._on_content_mousewheel)
         self._plot_panel = plot_panel
         self._canvas = canvas
-        self._toolbar = toolbar
         self._redraw_throttle = _RedrawThrottle(self._is_visible, self._flush_redraw)
         self._cursor_blitter = _CursorBlitter(canvas)
         canvas.mpl_connect("draw_event", self._on_canvas_draw)
@@ -410,10 +397,10 @@ class DataViewPanelHost(wx.Panel):
         if self._canvas is not None or self._native_content is not None:
             raise RuntimeError("data-view panel already has content")
         pending = [content]
-        plot_panels: list[MatplotlibPanel] = []
+        plot_panels: list[MatplotlibWxAggPanel] = []
         while pending:
             window = pending.pop()
-            if isinstance(window, MatplotlibPanel):
+            if isinstance(window, MatplotlibWxAggPanel):
                 plot_panels.append(window)
                 continue
             if isinstance(window, FigureCanvasWxAgg):

@@ -7,7 +7,6 @@ from collections.abc import Sequence
 
 import wx
 from matplotlib.artist import Artist
-from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
 from matplotlib.figure import Figure
 
 from ..matplotlib_helpers import (
@@ -16,6 +15,7 @@ from ..matplotlib_helpers import (
     legend_canvas_size_px,
 )
 from .floating_panel import FloatingPanel, PanelCorner, PanelInteraction
+from .matplotlib_panel import MatplotlibWxAggPanel
 
 LEGEND_CANVAS_PADDING_PX: int = 2
 """Physical-pixel inset around a rendered floating legend."""
@@ -50,13 +50,14 @@ class FloatingMatplotlibLegend(FloatingPanel):
             (1.0, 1.0),
             constrained_layout=False,
         )
-        self.canvas = FigureCanvasWxAgg(
+        self.plot_panel = MatplotlibWxAggPanel(
             self.GetContentWindow(),
-            wx.ID_ANY,
             self.figure,
+            minimum_canvas_size=(1, 1),
         )
+        self.canvas = self.plot_panel.canvas
         content_sizer = wx.BoxSizer(wx.VERTICAL)
-        content_sizer.Add(self.canvas, 1, wx.EXPAND)
+        content_sizer.Add(self.plot_panel, 1, wx.EXPAND)
         self.SetContentSizer(content_sizer)
         self.set_handles(())
 

@@ -9,7 +9,6 @@ import numpy as np
 import wx
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.backends.backend_wxagg import NavigationToolbar2WxAgg
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
@@ -73,7 +72,6 @@ class OrbitTimeSeriesView(
             self._parent,
             figure,
             name=f"{self.label} view",
-            toolbar_factory=NavigationToolbar2WxAgg,
         )
         self._create_time_series_status_panel(
             panel,
@@ -121,9 +119,6 @@ class OrbitTimeSeriesView(
 
     def _on_canvas_click(self, event: Any) -> None:
         if event.inaxes is None or self._on_seek is None:
-            return
-        toolbar = getattr(self._time_series_plot_panel, "toolbar", None)
-        if toolbar is not None and getattr(toolbar, "mode", ""):
             return
         if not getattr(event.inaxes, "_play_oem_seek_enabled", True):
             return

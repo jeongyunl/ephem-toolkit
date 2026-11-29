@@ -178,7 +178,6 @@ def test_native_plot_preferred_height_contributes_to_panel_natural_height() -> N
             CalcMin=lambda: SimpleNamespace(height=50),
         ),
         _canvas=None,
-        _toolbar=None,
         _plot_panel=None,
         _native_content=native_content,
         _native_plot_panels=(plot_panel,),

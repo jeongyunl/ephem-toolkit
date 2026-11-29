@@ -7,11 +7,10 @@ from typing import Any
 
 import pytest
 import wx
-from matplotlib.backends.backend_wxagg import NavigationToolbar2WxAgg
 from matplotlib.figure import Figure
 
 from ephem_toolkit.play_oem.widgets.matplotlib_panel import (
-    MatplotlibPanel,
+    MatplotlibWxAggPanel,
     _fit_canvas_bounds,
     _minimum_canvas_size,
 )
@@ -76,7 +75,7 @@ def test_fit_canvas_bounds_centers_and_preserves_aspect() -> None:
         host_width=1000,
         host_height=500,
         figure_aspect=16 / 9,
-        toolbar_height=40,
+        top_offset=0,
         inset=8,
     )
 
@@ -84,7 +83,7 @@ def test_fit_canvas_bounds_centers_and_preserves_aspect() -> None:
     x, y, width, height = bounds
     assert width / height == pytest.approx(16 / 9, abs=0.01)
     assert x > 8
-    assert y >= 48
+    assert y >= 8
     assert x + width <= 992
     assert y + height <= 492
 
@@ -94,11 +93,11 @@ def test_fit_canvas_bounds_fills_available_area_without_aspect_constraint() -> N
         host_width=1000,
         host_height=500,
         figure_aspect=None,
-        toolbar_height=40,
+        top_offset=0,
         inset=8,
     )
 
-    assert bounds == (8, 48, 984, 444)
+    assert bounds == (8, 8, 984, 484)
 
 
 def test_fit_canvas_bounds_ignores_nonpositive_host_area() -> None:
@@ -106,29 +105,23 @@ def test_fit_canvas_bounds_ignores_nonpositive_host_area() -> None:
     assert _fit_canvas_bounds(100, 40, 16 / 9, 40, 8) is None
 
 
-def test_panel_owns_canvas_and_optional_toolbar(wx_app: Any) -> None:
+def test_panel_owns_canvas_without_toolbar(wx_app: Any) -> None:
     frame = wx.Frame(None)
     figure = Figure(figsize=(4.0, 3.0), dpi=100)
 
-    without_toolbar = MatplotlibPanel(frame, figure)
-    with_toolbar = MatplotlibPanel(
-        frame,
-        Figure(figsize=(4.0, 3.0), dpi=100),
-        toolbar_factory=NavigationToolbar2WxAgg,
-    )
+    panel = MatplotlibWxAggPanel(frame, figure)
 
-    assert without_toolbar.figure is figure
-    assert without_toolbar.canvas.figure is figure
-    assert without_toolbar.toolbar is None
-    assert with_toolbar.toolbar is not None
-    assert with_toolbar.canvas.GetParent() is not None
-    assert without_toolbar.GetMinSize().width >= 320
+    assert panel.figure is figure
+    assert panel.canvas.figure is figure
+    assert panel.canvas.GetParent() is not None
+    assert panel.toolbar is None
+    assert panel.GetMinSize().width >= 320
     frame.Destroy()
 
 
 def test_panel_canvas_remains_aspect_fitted_when_resized(wx_app: Any) -> None:
     frame = wx.Frame(None, size=(1000, 700))
-    panel = MatplotlibPanel(
+    panel = MatplotlibWxAggPanel(
         frame,
         Figure(figsize=(16.0, 9.0), dpi=100),
         preserve_aspect_ratio=True,
@@ -157,7 +150,7 @@ def test_panel_canvas_remains_aspect_fitted_when_resized(wx_app: Any) -> None:
 
 def test_panel_canvas_resizes_freely_and_keeps_minimum_height(wx_app: Any) -> None:
     frame = wx.Frame(None, size=(1000, 700))
-    panel = MatplotlibPanel(
+    panel = MatplotlibWxAggPanel(
         frame,
         Figure(figsize=(16.0, 9.0), dpi=100),
         preserve_aspect_ratio=False,

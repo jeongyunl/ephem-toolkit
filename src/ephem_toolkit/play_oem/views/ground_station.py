@@ -25,7 +25,7 @@ from ..time_unit import TimeUnit
 from ..widgets import (
     FloatingMatplotlibLegend,
     FloatingPanel,
-    MatplotlibPanel,
+    MatplotlibWxAggPanel,
     PanelCorner,
 )
 from .data_view_base import (
@@ -155,7 +155,7 @@ class GroundStationProfileRendererBase(
 
         self._figure = create_figure((9.0, 5.0), constrained_layout=False)
         self._axes = self._figure.add_subplot(111)
-        plot_panel = MatplotlibPanel(
+        plot_panel = MatplotlibWxAggPanel(
             panel,
             self._figure,
             preserve_aspect_ratio=False,

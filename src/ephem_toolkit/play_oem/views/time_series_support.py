@@ -12,7 +12,7 @@ from matplotlib.figure import Figure
 from ..data_view_panel import DATA_VIEW_PANEL_MIN_SIZE
 from ..widgets import (
     FloatingPanel,
-    MatplotlibPanel,
+    MatplotlibWxAggPanel,
     PanelCorner,
     PanelInteraction,
 )
@@ -25,7 +25,7 @@ class TimeSeriesWxPanelMixin:
     def _initialize_time_series_wx(self) -> None:
         """Initialize wx-owned fields before constructing a time-series panel."""
         self._time_series_panel: wx.Panel | None = None
-        self._time_series_plot_panel: MatplotlibPanel | None = None
+        self._time_series_plot_panel: MatplotlibWxAggPanel | None = None
         self._time_series_canvas: FigureCanvasWxAgg | None = None
         self._time_series_figure: Figure | None = None
         self._time_series_status_panel: FloatingPanel | None = None
@@ -39,11 +39,6 @@ class TimeSeriesWxPanelMixin:
         figure: Figure,
         *,
         name: str | None = None,
-        toolbar_factory: Callable[
-            [FigureCanvasWxAgg],
-            wx.Window,
-        ]
-        | None = None,
         preserve_aspect_ratio: bool = False,
     ) -> wx.Panel:
         """Create a minimum-size-aware native panel with a direct Matplotlib canvas."""
@@ -56,10 +51,9 @@ class TimeSeriesWxPanelMixin:
             panel.SetName(name)
         panel.SetMinSize(panel.FromDIP(wx.Size(*DATA_VIEW_PANEL_MIN_SIZE)))
 
-        plot_panel = MatplotlibPanel(
+        plot_panel = MatplotlibWxAggPanel(
             panel,
             figure,
-            toolbar_factory=toolbar_factory,
             preserve_aspect_ratio=preserve_aspect_ratio,
             minimum_canvas_size=DATA_VIEW_PANEL_MIN_SIZE,
         )

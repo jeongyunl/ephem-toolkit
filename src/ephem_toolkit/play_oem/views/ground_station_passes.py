@@ -24,7 +24,7 @@ from ..station_access import (
 )
 from ..station_analysis import StationAnalysisContext, StationAnalysisSelection
 from ..time_range import ResolvedTimeRange
-from ..widgets.matplotlib_panel import MatplotlibPanel
+from ..widgets.matplotlib_panel import MatplotlibWxAggPanel
 from .data_view_base import (
     RangeLifecycleSupport,
     StoreStationViewSupport,
@@ -151,7 +151,7 @@ class GroundStationPassesView(RangeLifecycleSupport, StoreStationViewSupport):
         self._figure: Figure | None = None
         self._axes: Any = None
         self._canvas: FigureCanvasWxAgg | None = None
-        self._plot_panel: MatplotlibPanel | None = None
+        self._plot_panel: MatplotlibWxAggPanel | None = None
         self._playback_marker: Any = None
         self._sky_mask_binding = StoreLineSegmentBinding()
         self._sky_pass_binding = StoreLineSegmentBinding()
@@ -286,7 +286,7 @@ class GroundStationPassesView(RangeLifecycleSupport, StoreStationViewSupport):
         sizer = wx.BoxSizer(wx.VERTICAL)
         self._figure = create_figure((5.0, 4.5), constrained_layout=False)
         self._axes = self._figure.add_subplot(111, projection="polar")
-        plot_panel = MatplotlibPanel(
+        plot_panel = MatplotlibWxAggPanel(
             panel,
             self._figure,
             preserve_aspect_ratio=True,

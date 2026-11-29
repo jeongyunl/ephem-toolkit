@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import wx
-from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg
+from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
 from matplotlib.figure import Figure
 
 from ..data_view_panel import DataViewPanelHost
@@ -154,8 +154,6 @@ class PanelBuildResources:
     """DataView instance, when construction reached the view stage."""
     canvas: FigureCanvasWxAgg | None = None
     """Matplotlib canvas, when the view uses a Matplotlib figure."""
-    toolbar: NavigationToolbar2WxAgg | None = None
-    """Matplotlib toolbar associated with the canvas."""
     click_callback_id: int | None = None
     """Matplotlib click callback identifier."""
     unsubscribe: Callable[[], None] | None = None
@@ -188,9 +186,6 @@ class _OpenDataView:
 
     canvas: FigureCanvasWxAgg | None
     """Wx canvas hosting a Matplotlib figure, if this view uses one."""
-
-    toolbar: NavigationToolbar2WxAgg | None
-    """Wx navigation toolbar associated with a Matplotlib canvas."""
 
     click_callback_id: int | None
     """Matplotlib event identifier used to disconnect plot seeking, if connected."""

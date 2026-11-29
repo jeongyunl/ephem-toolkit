@@ -860,8 +860,6 @@ class TimeRangeSupport(RangeLifecycleSupport):
                 cursor.set_visible(False)
         else:
             self._set_cursor_visibility(self._last_cursor_time_s)
-        # Keep the current vertical zoom. Home on the navigation toolbar returns
-        # to its captured full-data limits; this explicit hook serves other UIs.
 
     def restore_full_y_limits(self) -> None:
         """Restore build-time full-history Y bounds without changing shared X."""
