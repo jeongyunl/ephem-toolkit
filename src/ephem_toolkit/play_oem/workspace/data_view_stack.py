@@ -18,6 +18,7 @@ from .constants import (
     MIN_DATA_VIEW_PANE_WIDTH,
     SASH_DRAG_MIN_PANE,
 )
+from ..widgets.highlighted_splitter import HighlightedSplitterWindow
 from ..widgets.tooltips import set_tooltip
 
 class _DataViewStackState(Protocol):
@@ -187,7 +188,7 @@ class DataViewStackMixin:
                     max(MIN_DATA_VIEW_PANEL_HEIGHT, existing_panel.GetSize().height),
                 )
             root_min_height = root.GetMinSize().height
-            new_splitter = wx.SplitterWindow(
+            new_splitter = HighlightedSplitterWindow(
                 window, wx.ID_ANY, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH
             )
             new_splitter.SetMinimumPaneSize(SASH_DRAG_MIN_PANE)

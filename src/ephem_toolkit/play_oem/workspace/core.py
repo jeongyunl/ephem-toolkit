@@ -10,6 +10,7 @@ import wx
 
 from ..data_view_panel import DataViewPanelHost
 from ..timestamp_markup import set_timestamp_label
+from ..widgets.highlighted_splitter import HighlightedSplitterWindow
 from ..widgets.tooltips import set_tooltip
 from .constants import (
     ADDITIONAL_PANE_NAME,
@@ -118,12 +119,12 @@ class Workspace(FeatureNavigationMixin, DataViewStackMixin, TimelineMixin):
         self._on_ground_stations_changed = on_ground_stations_changed
 
         main_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.main_splitter = wx.SplitterWindow(
+        self.main_splitter = HighlightedSplitterWindow(
             frame, wx.ID_ANY, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH
         )
         self.controls_pane = wx.Panel(self.main_splitter, wx.ID_ANY)
         self.controls_pane.SetName(CONTROLS_PANE_NAME)
-        self.data_view_panes_splitter = wx.SplitterWindow(
+        self.data_view_panes_splitter = HighlightedSplitterWindow(
             self.main_splitter,
             wx.ID_ANY,
             style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH,

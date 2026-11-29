@@ -773,6 +773,8 @@ def configure_fake_wx(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(core, "PlaybackTimeScrubberWidget", FakeTimeScrubberWidget)
     monkeypatch.setattr(core, "PlaybackToggleButton", FakePlaybackToggleButton)
     monkeypatch.setattr(timeline, "PlaybackToggleButton", FakePlaybackToggleButton)
+    monkeypatch.setattr(core, "HighlightedSplitterWindow", FakeSplitter)
+    monkeypatch.setattr(data_view_stack, "HighlightedSplitterWindow", FakeSplitter)
     FakeWidget.instances = []
     FakeCallLater.calls = []
     for name, value in {

@@ -2,6 +2,7 @@
 
 from .floating_matplotlib_legend import FloatingMatplotlibLegend
 from .floating_panel import FloatingPanel, PanelCorner, PanelInteraction
+from .highlighted_splitter import HighlightedSplitterWindow
 from .matplotlib_panel import MatplotlibWxAggPanel
 from .playback_time_scrubber import (
     DEFAULT_CHEVRON_HEIGHT,
@@ -31,5 +32,6 @@ __all__ = [
     "FloatingMatplotlibLegend",
     "PanelCorner",
     "PanelInteraction",
+    "HighlightedSplitterWindow",
     "MatplotlibWxAggPanel",
 ]
