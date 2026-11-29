@@ -978,7 +978,7 @@ def test_workspace_builds_feature_pages_split_panes_and_global_timeline(
     assert result.main_splitter.minimum_pane_size == 180
     assert result.main_splitter.sash_gravity == 0.0
     assert result.main_splitter.style & workspace.wx.SP_3DSASH
-    assert result.data_view_panes_splitter.minimum_pane_size == 320
+    assert result.data_view_panes_splitter.minimum_pane_size == 64
     assert result.data_view_panes_splitter.sash_gravity == 1.0
     assert result.data_view_panes_splitter.style & workspace.wx.SP_3DSASH
     assert result.timeline_slider.minimum == 0

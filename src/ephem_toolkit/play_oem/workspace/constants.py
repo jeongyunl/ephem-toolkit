@@ -11,7 +11,7 @@ DATA_VIEW_REDRAW_INTERVAL_MS: int = 33
 DATA_VIEW_SCROLL_SETTLE_MS: int = 120
 """Wait for a stack scroll gesture to pause before refreshing its graphs."""
 
-MIN_DATA_VIEW_PANE_WIDTH: int = 320
+MIN_DATA_VIEW_PANE_WIDTH: int = 64
 """Minimum width for either side of the view-stack splitter."""
 
 MIN_DATA_VIEW_PANEL_HEIGHT: int = DATA_VIEW_PANEL_MIN_SIZE[1]
