@@ -91,13 +91,11 @@ class Workspace(FeatureNavigationMixin, DataViewStackMixin, TimelineMixin):
         self._data_view_redraw_timer: wx.CallLater | None = None
         self._stack_windows: dict[str, wx.ScrolledWindow] = {}
         self._stack_sizers: dict[str, wx.BoxSizer] = {}
-        # Tracks whether each stack's final sizer item is the viewport-height tail.
-        self._stack_bottom_padding_active: dict[str, bool] = {
-            "middle": False,
-            "right": False,
+        self._stack_bottom_panels: dict[str, wx.Panel] = {}
+        self._stack_bottom_splitters: dict[str, wx.SplitterWindow | None] = {
+            "middle": None,
+            "right": None,
         }
-        self._stack_handles: dict[str, wx.Panel] = {}
-        self._bottom_drag_start: dict[str, tuple[int, int]] = {}
         self._stacks_fitting: set[str] = set()
         self._stack_overflowing: dict[str, bool] = {}
         self._empty_panels: dict[str, wx.Panel] = {}

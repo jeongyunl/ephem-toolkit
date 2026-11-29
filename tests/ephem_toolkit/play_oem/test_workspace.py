@@ -550,16 +550,20 @@ class FakeScrolledWindow(FakePanel):
         pass
 
     def FitInside(self) -> None:
-        padding = 0
+        content_height = 0
         if self.sizer is not None and self.sizer.items:
-            final_item = self.sizer.items[-1]
-            min_size = self.sizer.minimum_sizes.get(final_item[0])
-            if min_size is not None:
-                padding = min_size.height
-        self.virtual_size = FakeSize(320, self.FIT_HEIGHT + padding)
+            for item, _proportion, _flags, _border in self.sizer.items:
+                min_size = self.sizer.minimum_sizes.get(item)
+                if min_size is None:
+                    min_size = getattr(item, "minimum_size", None)
+                if min_size is not None:
+                    content_height = max(content_height, min_size.height)
+        self.virtual_size = FakeSize(320, max(self.FIT_HEIGHT, content_height))
         # Like wx, the view cannot stay beyond the range that FitInside just set.
         x, y = self.view_start
-        max_start = max(0, self.FIT_HEIGHT + padding - self.GetClientSize().height)
+        max_start = max(
+            0, max(self.FIT_HEIGHT, content_height) - self.GetClientSize().height
+        )
         self.view_start = (x, min(y, max_start))
 
     def GetVirtualSize(self) -> FakeSize:
@@ -683,14 +687,20 @@ class FakeSplitter:
         return FakeSize(self.client_width, 700)
 
 
-def stack_splitters(root) -> list[FakeSplitter]:
+def stack_splitters(root, excluded=None) -> list[FakeSplitter]:
     if not isinstance(root, FakeSplitter):
         return []
-    return [
-        *stack_splitters(root.GetWindow1()),
-        *stack_splitters(root.GetWindow2()),
-        root,
+    nested = [
+        *stack_splitters(root.GetWindow1(), excluded),
+        *stack_splitters(root.GetWindow2(), excluded),
     ]
+    return nested if root is excluded else [*nested, root]
+
+
+def data_view_splitters(result, stack: str) -> list[FakeSplitter]:
+    return stack_splitters(
+        result._stack_roots[stack], result._stack_bottom_splitters[stack]
+    )
 
 
 class FakeSimplebook:
@@ -1341,7 +1351,7 @@ def test_main_pane_sashes_resize_independently_and_restore_right_width(
     ]
     for panel in right_panels:
         result.add_data_view_panel(panel, "right")
-    right_stack_splitter = stack_splitters(result._stack_roots["right"])[0]
+    right_stack_splitter = data_view_splitters(result, "right")[0]
     right_stack_splitter.SetSashPosition(330)
 
     result.main_splitter.SetSashPosition(300)
@@ -1358,7 +1368,7 @@ def test_main_pane_sashes_resize_independently_and_restore_right_width(
     result.data_view_panes_splitter.SetSashPosition(600)
     result.show_right_pane(False)
     assert result._data_view_panels["right"] == right_panels
-    assert stack_splitters(result._stack_roots["right"])[0] is right_stack_splitter
+    assert data_view_splitters(result, "right")[0] is right_stack_splitter
     assert right_stack_splitter.GetSashPosition() == 330
     result.data_view_panes_splitter.client_width = 1100
     result.show_right_pane(True)
@@ -1405,7 +1415,7 @@ def test_data_view_hosts_replace_empty_state_and_restore_it_when_removed(
     # Reusing a parked panel must restore its scrolling parent and hide the
     # empty state again without leaving a hidden native scroll child.
     result.add_data_view_panel(host)
-    assert host.GetParent() is result.main_stack
+    assert host.GetParent() is result._stack_bottom_splitters["middle"]
     assert empty_panel.GetParent() is result.main_stack.GetParent()
     with pytest.raises(ValueError, match="unknown data-view stack"):
         result.add_data_view_panel(host, "invalid")
@@ -1427,11 +1437,14 @@ def test_removing_middle_data_view_preserves_remaining_panel_heights(
 
     result.remove_data_view_panel(panels[1], "middle")
 
-    remaining_splitters = stack_splitters(result._stack_roots["middle"])
+    remaining_splitters = data_view_splitters(result, "middle")
     assert len(remaining_splitters) == 1
     assert remaining_splitters[0].GetWindow1() is panels[0]
-    assert remaining_splitters[0].GetWindow2() is panels[2]
+    bottom_splitter = result._stack_bottom_splitters["middle"]
+    assert remaining_splitters[0].GetWindow2() is bottom_splitter
+    assert bottom_splitter.GetWindow1() is panels[2]
     assert remaining_splitters[0].GetSashPosition() == 360
+    assert bottom_splitter.GetSashPosition() == 480
     assert result._data_view_panel_heights[panels[0]] == 360
     assert result._data_view_panel_heights[panels[2]] == 480
 
@@ -1449,18 +1462,16 @@ def test_adding_empty_graphs_preserves_existing_panel_heights(
     result._data_view_panel_heights[panels[0]] = 360
     result.add_data_view_panel(panels[1], "middle")
 
-    splitters = stack_splitters(result._stack_roots["middle"])
+    splitters = data_view_splitters(result, "middle")
     assert splitters[-1].GetSashPosition() == 360
     assert result._data_view_panel_heights[panels[0]] == 360
     assert result._data_view_panel_heights[panels[1]] == DEFAULT_DATA_VIEW_PANEL_HEIGHT
 
     result.add_data_view_panel(panels[2], "middle")
 
-    splitters = stack_splitters(result._stack_roots["middle"])
-    assert splitters[-1].GetSashPosition() == (
-        360 + splitters[-1].GetSashSize() + DEFAULT_DATA_VIEW_PANEL_HEIGHT
-    )
-    assert splitters[0].GetSashPosition() == 360
+    splitters = data_view_splitters(result, "middle")
+    assert splitters[-1].GetSashPosition() == 360
+    assert splitters[0].GetSashPosition() == DEFAULT_DATA_VIEW_PANEL_HEIGHT
     assert result._data_view_panel_heights[panels[0]] == 360
     assert result._data_view_panel_heights[panels[1]] == DEFAULT_DATA_VIEW_PANEL_HEIGHT
     assert result._data_view_panel_heights[panels[2]] == DEFAULT_DATA_VIEW_PANEL_HEIGHT
@@ -1476,7 +1487,7 @@ def test_dragging_data_view_sash_resizes_panel_above_and_keeps_panels_below(
     ]
     for panel in panels:
         result.add_data_view_panel(panel, "middle")
-    inner = stack_splitters(result._stack_roots["middle"])[0]
+    inner = data_view_splitters(result, "middle")[-1]
     root = result._stack_roots["middle"]
     assert inner.GetWindow1() is panels[0]
     # wx clamps a sash to the minimum size of the pane below it, so the
@@ -1506,14 +1517,14 @@ def test_dragging_data_view_sash_resizes_panel_above_and_keeps_panels_below(
     assert result._data_view_panel_heights[panels[1]] == 280
     assert result._data_view_panel_heights[panels[2]] == 280
     assert inner.GetSashPosition() == 340
-    assert root.GetMinSize().height == 340 + 4 + 280 + 4 + 280
+    assert root.GetMinSize().height == 340 + 4 + 280 + 4 + 280 + 4 + 400
 
     panels[0].current_size = FakeSize(320, 340)
     result._on_data_view_sash_changing("middle", inner, SashEvent(310))
 
     assert result._data_view_panel_heights[panels[0]] == 310
     assert result._data_view_panel_heights[panels[1]] == 280
-    assert root.GetMinSize().height == 310 + 4 + 280 + 4 + 280
+    assert root.GetMinSize().height == 310 + 4 + 280 + 4 + 280 + 4 + 400
 
     result._on_data_view_sash_changing("middle", inner, SashEvent(34))
 
@@ -1531,7 +1542,7 @@ def test_nested_splitter_minimum_allows_middle_panel_to_shrink_after_growth(
     for panel in panels:
         result.add_data_view_panel(panel, "middle")
     root = result._stack_roots["middle"]
-    nested = root.GetWindow1()
+    nested = root.GetWindow2()
 
     class SashEvent(FakeEvent):
         def __init__(self, position: int) -> None:
@@ -1548,26 +1559,28 @@ def test_nested_splitter_minimum_allows_middle_panel_to_shrink_after_growth(
 
     original = result._data_view_panel_heights[panels[1]]
     result._on_data_view_sash_changing(
-        "middle", root, SashEvent(root.GetSashPosition() + 100)
+        "middle", nested, SashEvent(nested.GetSashPosition() + 100)
     )
     assert result._data_view_panel_heights[panels[1]] == original + 100
     result._on_data_view_sash_changing(
-        "middle", root, SashEvent(root.GetSashPosition() - 150)
+        "middle", nested, SashEvent(nested.GetSashPosition() - 150)
     )
     assert result._data_view_panel_heights[panels[1]] == original - 50
     assert result._data_view_panel_heights[panels[0]] == original
     assert result._data_view_panel_heights[panels[2]] == original
     assert nested.GetMinSize().height == workspace.SASH_DRAG_MIN_PANE
-    assert root.GetMinSize().height == 3 * original - 50 + 2 * root.GetSashSize()
+    assert root.GetMinSize().height == (
+        3 * original - 50 + 3 * root.GetSashSize() + 400
+    )
     result._on_data_view_sash_changing(
-        "middle", root, SashEvent(root.GetSashPosition() - 1000)
+        "middle", nested, SashEvent(nested.GetSashPosition() - 1000)
     )
     assert result._data_view_panel_heights[panels[1]] == workspace.MIN_DATA_VIEW_PANEL_HEIGHT
     assert result._data_view_panel_heights[panels[0]] == original
     assert result._data_view_panel_heights[panels[2]] == original
 
 
-def test_bottom_handle_grows_bottom_panel_and_scroll_extends_past_it(
+def test_empty_bottom_panel_extends_scroll_range_past_data_views(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     result, _seeks, _frame = make_workspace(monkeypatch)
@@ -1578,42 +1591,65 @@ def test_bottom_handle_grows_bottom_panel_and_scroll_extends_past_it(
     for panel in panels:
         result.add_data_view_panel(panel, "middle")
     stack = result.main_stack
-    handle = result._stack_handles["middle"]
+    bottom_panel = result._stack_bottom_panels["middle"]
+    bottom_splitter = result._stack_bottom_splitters["middle"]
     root = result._stack_roots["middle"]
 
-    assert handle.shown
-    assert stack.sizer.items[-2][0] is handle
-    assert stack.sizer.minimum_sizes[stack.sizer.items[-1][0]].height == (
-        stack.GetClientSize().height
+    assert bottom_splitter is not None
+    assert bottom_panel.shown
+    assert bottom_panel.name == "middle bottom scroll space"
+    assert bottom_splitter.GetWindow1() is panels[-1]
+    assert bottom_splitter.GetWindow2() is bottom_panel
+    assert root in [item[0] for item in stack.sizer.items]
+    assert bottom_panel.GetMinSize().height == workspace.SASH_DRAG_MIN_PANE
+    assert bottom_splitter.GetSashPosition() == result._data_view_panel_heights[
+        panels[-1]
+    ]
+    assert root.GetMinSize().height == (
+        sum(result._data_view_panel_heights[panel] for panel in panels)
+        + 2 * bottom_splitter.GetSashSize()
+        + stack.GetClientSize().height
     )
-    assert result._bottom_data_view_panel("middle") is panels[1]
-    root_entry = next(entry for entry in stack.sizer.items if entry[0] is root)
-    assert root_entry[1] == 0
-    # Slack equals one client viewport beyond the fitted content.
-    assert stack.GetVirtualSize().height == FakeScrolledWindow.FIT_HEIGHT + (
-        stack.GetClientSize().height
+    assert stack.GetVirtualSize().height == max(
+        FakeScrolledWindow.FIT_HEIGHT, root.GetMinSize().height
     )
 
-    class DragEvent(FakeEvent):
-        def Dragging(self) -> bool:
-            return True
+    class SashEvent(FakeEvent):
+        def __init__(self, position: int) -> None:
+            super().__init__()
+            self.position = position
 
-    FakeMouse.position = (0, 500)
-    handle.bindings[workspace.wx.EVT_LEFT_DOWN](DragEvent())
-    assert handle.HasCapture()
+        def GetSashPosition(self) -> int:
+            return self.position
 
-    FakeMouse.position = (0, 540)
-    handle.bindings[workspace.wx.EVT_MOTION](DragEvent())
+        def Veto(self) -> None:
+            pass
 
-    assert result._data_view_panel_heights[panels[1]] == 280 + 40
-    assert result._data_view_panel_heights[panels[0]] == 280
+    original_height = result._data_view_panel_heights[panels[-1]]
+    result._on_data_view_sash_changing(
+        "middle",
+        bottom_splitter,
+        SashEvent(bottom_splitter.GetSashPosition() + 40),
+    )
+    assert result._data_view_panel_heights[panels[-1]] == original_height + 40
 
-    handle.bindings[workspace.wx.EVT_LEFT_UP](DragEvent())
-    assert not handle.HasCapture()
+    stack.client_size = FakeSize(180, 520)
+    result._on_stack_size("middle", FakeEvent())
 
-    FakeMouse.position = (0, 900)
-    handle.bindings[workspace.wx.EVT_MOTION](DragEvent())
-    assert result._data_view_panel_heights[panels[1]] == 280 + 40
+    assert bottom_panel.GetMinSize().height == workspace.SASH_DRAG_MIN_PANE
+    assert bottom_splitter.GetMinSize().height == (
+        result._data_view_panel_heights[panels[-1]]
+        + bottom_splitter.GetSashSize()
+        + workspace.SASH_DRAG_MIN_PANE
+    )
+    assert root.GetMinSize().height == (
+        sum(result._data_view_panel_heights[panel] for panel in panels)
+        + 2 * bottom_splitter.GetSashSize()
+        + 520
+    )
+    assert stack.GetVirtualSize().height == max(
+        FakeScrolledWindow.FIT_HEIGHT, root.GetMinSize().height
+    )
 
 
 def test_stack_size_event_refits_virtual_size(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1625,34 +1661,10 @@ def test_stack_size_event_refits_virtual_size(monkeypatch: pytest.MonkeyPatch) -
 
     result._on_stack_size("middle", event)
 
-    assert stack.GetVirtualSize().height == FakeScrolledWindow.FIT_HEIGHT + 520
+    assert stack.GetVirtualSize().height == max(
+        FakeScrolledWindow.FIT_HEIGHT, result._stack_roots["middle"].GetMinSize().height
+    )
     assert event.skipped
-
-
-def test_growing_bottom_panel_keeps_stack_scroll_position(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result, _seeks, _frame = make_workspace(monkeypatch)
-    panels = [
-        FakeGraphPanel(result.main_stack, f"panel-{index}")
-        for index in range(2)
-    ]
-    for panel in panels:
-        result.add_data_view_panel(panel, "middle")
-    stack = result.main_stack
-    handle = result._stack_handles["middle"]
-    stack.view_start = (0, 500)
-
-    class DragEvent(FakeEvent):
-        def Dragging(self) -> bool:
-            return True
-
-    FakeMouse.position = (0, 500)
-    handle.bindings[workspace.wx.EVT_LEFT_DOWN](DragEvent())
-    FakeMouse.position = (0, 560)
-    handle.bindings[workspace.wx.EVT_MOTION](DragEvent())
-
-    assert stack.view_start == (0, 500)
 
 
 def test_add_data_view_actions_route_to_the_correct_stack(
@@ -1689,28 +1701,29 @@ def test_data_view_stacks_use_styled_horizontal_splitters_and_collapse_on_close(
     right_root = result._stack_roots["right"]
     assert isinstance(middle_root, FakeSplitter)
     assert isinstance(right_root, FakeSplitter)
-    nested_middle_splitter = middle_root.GetWindow1()
+    nested_middle_splitter = middle_root.GetWindow2()
     assert isinstance(nested_middle_splitter, FakeSplitter)
     assert middle_root.style & workspace.wx.SP_3DSASH
     assert right_root.style & workspace.wx.SP_3DSASH
     assert middle_root.sash_gravity == 0.5
     assert right_root.sash_gravity == 0.5
     assert middle_root.GetMinSize().height == (
-        3 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 2 * 4
+        3 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 3 * 4 + 400
     )
-    assert right_root.GetMinSize().height == 2 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 4
+    assert right_root.GetMinSize().height == 2 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 2 * 4 + 400
 
     result.remove_data_view_panel(middle_panels[1], "middle")
     assert result._data_view_panels["middle"] == [middle_panels[0], middle_panels[2]]
     assert result._stack_roots["middle"].GetMinSize().height == (
-        2 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 4
+        2 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 2 * 4 + 400
     )
     assert result._data_view_panels["right"] == right_panels
     # A collapsed nested splitter must be parked before GTK lays out its parent.
     assert nested_middle_splitter.GetParent() is result.main_stack.GetParent()
 
     result.remove_data_view_panel(middle_panels[0], "middle")
-    assert result._stack_roots["middle"] is middle_panels[2]
+    assert result._stack_roots["middle"] is result._stack_bottom_splitters["middle"]
+    assert result._stack_roots["middle"].GetWindow1() is middle_panels[2]
     # Both the hidden pane and its retiring splitter must leave the scroller
     # before the collapsed stack triggers another native allocation.
     assert middle_panels[0].GetParent() is result.main_stack.GetParent()
@@ -1731,9 +1744,9 @@ def test_many_data_view_panels_keep_horizontal_sashes_and_minimum_sizes(
         result.add_data_view_panel(panel, "middle")
 
     assert result._stack_roots["middle"].GetMinSize().height == (
-        5 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 4 * 4
+        5 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 5 * 4 + 400
     )
-    splitters = stack_splitters(result._stack_roots["middle"])
+    splitters = data_view_splitters(result, "middle")
     assert len(splitters) == 4
     assert all(
         splitter.GetMinimumPaneSize() == workspace.SASH_DRAG_MIN_PANE
@@ -1826,10 +1839,11 @@ def test_replacing_only_data_view_panel_updates_stack_root(
 
     result.replace_data_view_panel(original, replacement)
 
-    assert result._stack_roots["middle"] is replacement
+    assert result._stack_roots["middle"] is result._stack_bottom_splitters["middle"]
+    assert result._stack_roots["middle"].GetWindow1() is replacement
     assert result._data_view_panels["middle"] == [replacement]
-    assert replacement.GetParent() is result.main_stack
-    assert replacement.GetMinSize().height == 450
+    assert replacement.GetParent() is result._stack_bottom_splitters["middle"]
+    assert replacement.GetMinSize().height == workspace.SASH_DRAG_MIN_PANE
     assert result._data_view_panel_heights[replacement] == 450
     assert original not in result._data_view_panel_heights
     assert result.main_stack.view_start == (0, 3)

@@ -25,7 +25,6 @@ class _DataViewStackState(Protocol):
     """Workspace-owned data-view panes and stack bookkeeping used by this mixin."""
 
     _add_buttons: dict[str, wx.Button]
-    _bottom_drag_start: dict[str, tuple[int, int]]
     _additional_pane_toggle: wx.ToggleButton | None
     _follow_selection_toggle: wx.CheckBox | None
     _view_preset_choice: wx.Choice | None
@@ -43,8 +42,8 @@ class _DataViewStackState(Protocol):
     _queued_data_view_redraws: set[DataViewPanelHost]
     _right_pane_visible: bool
     _right_pane_width: int
-    _stack_bottom_padding_active: dict[str, bool]
-    _stack_handles: dict[str, wx.Panel]
+    _stack_bottom_panels: dict[str, wx.Panel]
+    _stack_bottom_splitters: dict[str, wx.SplitterWindow | None]
     _stack_overflowing: dict[str, bool]
     _stack_roots: dict[str, wx.Window | None]
     _stack_sizers: dict[str, wx.BoxSizer]
@@ -56,21 +55,17 @@ class _DataViewStackState(Protocol):
 
     def _apply_data_view_sash_heights(self, window: wx.Window | None) -> None: ...
 
-    def _bottom_data_view_panel(self, stack: str) -> DataViewPanelHost | None: ...
-
-    def _detach_stack_bottom_padding(self, stack: str) -> None: ...
+    def _make_data_view_splitter(
+        self, parent: wx.Window, stack: str
+    ) -> HighlightedSplitterWindow: ...
 
     def _draw_next_data_view_panel(self) -> None: ...
 
     def _layout_data_view_stack(self, stack: str) -> None: ...
 
+    def _sync_bottom_splitter_size(self, stack: str) -> None: ...
+
     def _make_data_view_stack(self, parent: wx.Window, stack: str) -> wx.ScrolledWindow: ...
-
-    def _on_bottom_handle_down(self, stack: str, event: wx.MouseEvent) -> None: ...
-
-    def _on_bottom_handle_motion(self, stack: str, event: wx.MouseEvent) -> None: ...
-
-    def _on_bottom_handle_up(self, stack: str, event: wx.MouseEvent) -> None: ...
 
     def _on_data_view_sash_changing(
         self, stack: str, splitter: wx.SplitterWindow, event: wx.SplitterEvent
@@ -170,46 +165,55 @@ class DataViewStackMixin:
         if panel in self._data_view_panels[stack]:
             raise ValueError("data-view panel is already in this stack")
 
-        # The new splitter is appended to the sizer, so remove the tail first.
-        self._detach_stack_bottom_padding(stack)
         window = self._stack_windows[stack]
         sizer = self._stack_sizers[stack]
         root = self._stack_roots[stack]
+        bottom_panel = self._stack_bottom_panels[stack]
         adding_to_existing_stack = root is not None
         if root is None:
-            root = panel
-            # A reused panel may be parked outside the scroller after removal.
-            root.Reparent(window)
-            sizer.Add(root, 1, wx.EXPAND)
+            splitter = self._make_data_view_splitter(window, stack)
+            panel.Reparent(splitter)
+            bottom_panel.Reparent(splitter)
+            initial_height = max(MIN_DATA_VIEW_PANEL_HEIGHT, panel.GetSize().height)
+            if not splitter.SplitHorizontally(panel, bottom_panel, initial_height):
+                panel.Reparent(window)
+                bottom_panel.Reparent(window.GetParent())
+                splitter.Destroy()
+                raise RuntimeError(f"could not split data-view stack {stack!r}")
+            self._stack_bottom_splitters[stack] = splitter
+            sizer.Add(splitter, 1, wx.EXPAND)
+            root = splitter
         else:
             for existing_panel in self._data_view_panels[stack]:
                 self._data_view_panel_heights.setdefault(
                     existing_panel,
                     max(MIN_DATA_VIEW_PANEL_HEIGHT, existing_panel.GetSize().height),
                 )
-            root_min_height = root.GetMinSize().height
-            new_splitter = HighlightedSplitterWindow(
-                window, wx.ID_ANY, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH
-            )
-            new_splitter.SetMinimumPaneSize(SASH_DRAG_MIN_PANE)
-            new_splitter.SetSashGravity(0.5)
-            sizer.Detach(root)
-            root.Reparent(new_splitter)
+            bottom_splitter = self._stack_bottom_splitters[stack]
+            if bottom_splitter is None:
+                raise RuntimeError(f"data-view stack {stack!r} has no bottom splitter")
+            new_splitter = self._make_data_view_splitter(bottom_splitter, stack)
+            new_bottom_panel = wx.Panel(new_splitter, wx.ID_ANY)
+            new_bottom_panel.SetName(f"{stack} bottom scroll space")
             panel.Reparent(new_splitter)
-            if not new_splitter.SplitHorizontally(root, panel, root_min_height):
-                root.Reparent(window)
+            if not new_splitter.SplitHorizontally(
+                panel, new_bottom_panel, DEFAULT_DATA_VIEW_PANEL_HEIGHT
+            ):
                 panel.Reparent(window)
+                new_bottom_panel.Reparent(window.GetParent())
                 new_splitter.Destroy()
-                sizer.Add(root, 1, wx.EXPAND)
                 raise RuntimeError(f"could not split data-view stack {stack!r}")
-            new_splitter.Bind(
-                wx.EVT_SPLITTER_SASH_POS_CHANGING,
-                lambda event, stack=stack, new_splitter=new_splitter: (
-                    self._on_data_view_sash_changing(stack, new_splitter, event)
-                ),
-            )
-            root = new_splitter
-            sizer.Add(root, 1, wx.EXPAND)
+            if not bottom_splitter.ReplaceWindow(bottom_panel, new_splitter):
+                new_splitter.Unsplit()
+                panel.Reparent(window)
+                new_bottom_panel.Reparent(window.GetParent())
+                new_splitter.Reparent(window.GetParent())
+                new_splitter.Destroy()
+                raise RuntimeError(f"could not extend data-view stack {stack!r}")
+            bottom_panel.Hide()
+            bottom_panel.Reparent(window.GetParent())
+            self._stack_bottom_panels[stack] = new_bottom_panel
+            self._stack_bottom_splitters[stack] = new_splitter
 
         self._data_view_panels[stack].append(panel)
         if adding_to_existing_stack:
@@ -217,6 +221,22 @@ class DataViewStackMixin:
         self._stack_roots[stack] = root
         self._layout_data_view_stack(stack)
         self._apply_data_view_sash_heights(root)
+
+    def _make_data_view_splitter(
+        self: _DataViewStackState, parent: wx.Window, stack: str
+    ) -> HighlightedSplitterWindow:
+        splitter = HighlightedSplitterWindow(
+            parent, wx.ID_ANY, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH
+        )
+        splitter.SetMinimumPaneSize(SASH_DRAG_MIN_PANE)
+        splitter.SetSashGravity(0.5)
+        splitter.Bind(
+            wx.EVT_SPLITTER_SASH_POS_CHANGING,
+            lambda event, stack=stack, splitter=splitter: (
+                self._on_data_view_sash_changing(stack, splitter, event)
+            ),
+        )
+        return splitter
 
     def remove_data_view_panel(
         self: _DataViewStackState, panel: DataViewPanelHost, stack: str = "middle"
@@ -227,7 +247,6 @@ class DataViewStackMixin:
         if panel not in self._data_view_panels[stack]:
             return
         # Removing a panel can replace the root item that follows the tail.
-        self._detach_stack_bottom_padding(stack)
         self._remove_panel_from_stack_tree(stack, panel)
         self._data_view_panels[stack].remove(panel)
         self._visible_data_view_panels.discard(panel)
@@ -260,18 +279,22 @@ class DataViewStackMixin:
             raise ValueError("replacement data-view panel is already in this stack")
 
         # ReplaceWindow and root replacement change which item owns the stack slot.
-        self._detach_stack_bottom_padding(stack)
         window = self._stack_windows[stack]
-        sizer = self._stack_sizers[stack]
         root = self._stack_roots[stack]
         view_start = window.GetViewStart()
         if root is old_panel:
-            sizer.Detach(old_panel)
+            bottom_splitter = self._stack_bottom_splitters[stack]
+            if bottom_splitter is None:
+                raise RuntimeError(f"data-view stack {stack!r} has no bottom splitter")
+            new_panel.Reparent(bottom_splitter)
+            if not bottom_splitter.ReplaceWindow(old_panel, new_panel):
+                new_panel.Reparent(window)
+                raise RuntimeError(
+                    f"could not replace data-view panel {old_panel.panel_id!r}"
+                )
             # The replaced panel may await deferred destruction while the
             # new layout scrolls; keep it outside GTK's scrolling children.
             old_panel.Reparent(window.GetParent())
-            new_panel.Reparent(window)
-            sizer.Add(new_panel, 1, wx.EXPAND)
             self._stack_roots[stack] = new_panel
         else:
             parent = old_panel.GetParent()
@@ -422,11 +445,16 @@ class DataViewStackMixin:
         self: _DataViewStackState, stack: str, panel: DataViewPanelHost
     ) -> None:
         root = self._stack_roots[stack]
-        if root is panel:
-            self._stack_sizers[stack].Detach(panel)
-            # Removing it from the sizer alone still leaves a native scroll
-            # child until the caller destroys or reuses the panel.
-            panel.Reparent(self._stack_windows[stack].GetParent())
+        bottom_splitter = self._stack_bottom_splitters[stack]
+        if root is bottom_splitter and isinstance(root, wx.SplitterWindow):
+            root.Unsplit(panel)
+            self._stack_sizers[stack].Detach(root)
+            stack_window = self._stack_windows[stack]
+            panel.Reparent(stack_window.GetParent())
+            self._stack_bottom_panels[stack].Reparent(stack_window.GetParent())
+            root.Reparent(stack_window.GetParent())
+            root.Destroy()
+            self._stack_bottom_splitters[stack] = None
             self._stack_roots[stack] = None
             return
         if not isinstance(root, wx.SplitterWindow):
@@ -447,6 +475,7 @@ class DataViewStackMixin:
         if first_pane is panel or second_pane is panel:
             sibling = second_pane if first_pane is panel else first_pane
             stack_window = self._stack_windows[stack]
+            is_bottom_splitter = splitter is self._stack_bottom_splitters[stack]
             splitter.Unsplit(panel)
             # Unsplit hides the removed pane. Park it outside the scroller
             # so GTK cannot allocate it during the following layout update.
@@ -485,6 +514,8 @@ class DataViewStackMixin:
                     )
                 if not split_succeeded:
                     raise RuntimeError(f"could not restore data-view stack {stack!r}")
+                if is_bottom_splitter:
+                    self._stack_bottom_splitters[stack] = parent
             return True
 
         if isinstance(first_pane, wx.SplitterWindow) and (
@@ -498,11 +529,14 @@ class DataViewStackMixin:
         return False
 
     def _stack_subtree_height(self: _DataViewStackState, window: wx.Window) -> int:
-        """Return the height a stack subtree needs: panel heights plus internal sashes."""
+        """Return the needed height, including panel sashes and the empty bottom pane."""
         if not isinstance(window, wx.SplitterWindow):
-            # Stack leaves are data-view panel hosts; wx exposes splitter children as Windows.
+            if any(window is panel for panel in self._stack_bottom_panels.values()):
+                return max(SASH_DRAG_MIN_PANE, window.GetMinSize().height)
+            # wx exposes splitter children as Windows, including data-view panel hosts.
             return self._data_view_panel_heights.get(
-                cast(DataViewPanelHost, window), MIN_DATA_VIEW_PANEL_HEIGHT
+                cast(DataViewPanelHost, window),
+                max(MIN_DATA_VIEW_PANEL_HEIGHT, window.GetSize().height),
             )
         return (
             self._stack_subtree_height(window.GetWindow1())
@@ -520,7 +554,10 @@ class DataViewStackMixin:
             # changing event. Nested splitters need the same small floor as panels.
             first_pane, second_pane = window.GetWindow1(), window.GetWindow2()
             for child in (first_pane, second_pane):
-                if not isinstance(child, wx.SplitterWindow):
+                if (
+                    not isinstance(child, wx.SplitterWindow)
+                    and child is not self._stack_bottom_panels[stack]
+                ):
                     child.SetMinSize(
                         wx.Size(DATA_VIEW_PANEL_MIN_SIZE[0], SASH_DRAG_MIN_PANE)
                     )
@@ -535,19 +572,18 @@ class DataViewStackMixin:
 
         root = self._stack_roots[stack]
         if root is not None:
+            if self._stack_bottom_splitters[stack] is None:
+                raise RuntimeError(f"data-view stack {stack!r} has no bottom splitter")
+            self._stack_bottom_panels[stack].SetMinSize(
+                wx.Size(-1, SASH_DRAG_MIN_PANE)
+            )
             height = minimum_height(root)
-            # The root alone reserves the full requested height in the scroller.
             root.SetMinSize(wx.Size(DATA_VIEW_PANEL_MIN_SIZE[0], height))
+            self._sync_bottom_splitter_size(stack)
 
         window = self._stack_windows[stack]
         sizer = self._stack_sizers[stack]
         empty_panel = self._empty_panels[stack]
-        handle = self._stack_handles[stack]
-        if self._stack_bottom_padding_active[stack]:
-            # Tree edits can append a new splitter after the spacer. Remove it
-            # first so the edit cannot mistake the spacer for the stack root.
-            sizer.Detach(sizer.GetItemCount() - 1)
-            self._stack_bottom_padding_active[stack] = False
         if root is not None and empty_panel.GetParent() is window:
             # wxGTK allocates even hidden direct children when scrolling.
             # Detach and park the empty state until it is needed again.
@@ -561,52 +597,19 @@ class DataViewStackMixin:
             empty_panel.Show()
 
         if root is None:
-            sizer.Detach(handle)
-            handle.Hide()
-            # wxGTK may allocate hidden direct children while the scroller is
-            # being laid out during shutdown. Keep the unused handle outside it.
-            if handle.GetParent() is window:
-                handle.Reparent(window.GetParent())
+            bottom_panel = self._stack_bottom_panels[stack]
+            bottom_panel.Hide()
         else:
-            # Keep panels at their requested heights rather than stretching them to
-            # the viewport, and keep the resize handle directly below the stack.
-            bottom_panel = self._bottom_data_view_panel(stack)
-            bottom_parent = (
-                bottom_panel.GetParent() if bottom_panel is not None else None
-            )
-            handle_height = (
-                bottom_parent.GetSashSize()
-                if isinstance(bottom_parent, wx.SplitterWindow)
-                else self.data_view_panes_splitter.GetDefaultSashSize()
-            )
-            handle.SetMinSize(wx.Size(-1, handle_height))
             sizer.GetItem(root).SetProportion(0)
-            sizer.Detach(handle)
-            if handle.GetParent() is not window:
-                handle.Reparent(window)
-            sizer.Add(handle, 0, wx.EXPAND)
-            handle.Show()
-            # Keep one empty viewport after the stack. This lets the user scroll
-            # the last graph fully upward instead of stopping at its bottom edge.
-            sizer.Add((0, window.GetClientSize().height), 0)
-            self._stack_bottom_padding_active[stack] = True
+            bottom_panel = self._stack_bottom_panels[stack]
+            bottom_panel.Show()
 
         window.Layout()
         self._update_stack_virtual_size(stack)
         self._update_stack_scrollbar_visibility(stack)
 
-    def _detach_stack_bottom_padding(self: _DataViewStackState, stack: str) -> None:
-        """Remove the trailing sizer spacer before changing stack items."""
-        if not self._stack_bottom_padding_active[stack]:
-            return
-        # Structural edits can reorder sizer items, so remove the known final item
-        # while its position is still reliable and let layout add it back afterward.
-        sizer = self._stack_sizers[stack]
-        sizer.Detach(sizer.GetItemCount() - 1)
-        self._stack_bottom_padding_active[stack] = False
-
     def _update_stack_virtual_size(self: _DataViewStackState, stack: str) -> None:
-        """Fit the stack, including trailing space for scrolling the last panel upward."""
+        """Fit the stack and preserve its scroll position as panes change size."""
         if stack in self._stacks_fitting:
             return
         self._stacks_fitting.add(stack)
@@ -614,17 +617,6 @@ class DataViewStackMixin:
             window = self._stack_windows[stack]
             # FitInside can clamp the current scroll position while ranges change.
             view_start = window.GetViewStart()
-            if (
-                self._stack_roots[stack] is not None
-                and self._stack_bottom_padding_active[stack]
-            ):
-                # Update the spacer after viewport resizes; FitInside then keeps
-                # this extra area in its computed range rather than replacing it.
-                padding = window.GetSizer().GetItem(
-                    window.GetSizer().GetItemCount() - 1
-                )
-                padding.SetMinSize(wx.Size(0, window.GetClientSize().height))
-                window.Layout()
             window.FitInside()
             window.Scroll(*view_start)
         finally:
@@ -641,58 +633,39 @@ class DataViewStackMixin:
         self._stack_overflowing[stack] = has_overflow
         window.AlwaysShowScrollbars(False, has_overflow)
 
+    def _sync_bottom_splitter_size(self: _DataViewStackState, stack: str) -> None:
+        root = self._stack_roots[stack]
+        bottom_splitter = self._stack_bottom_splitters[stack]
+        if root is None or bottom_splitter is None:
+            return
+        height = self._stack_subtree_height(root)
+        bottom_height = SASH_DRAG_MIN_PANE
+        viewport_height = self._stack_windows[stack].GetClientSize().height
+        self._stack_bottom_panels[stack].SetMinSize(wx.Size(-1, bottom_height))
+        bottom_splitter.SetMinSize(
+            (
+                DATA_VIEW_PANEL_MIN_SIZE[0],
+                self._stack_subtree_height(bottom_splitter.GetWindow1())
+                + bottom_splitter.GetSashSize()
+                + bottom_height,
+            )
+        )
+        root.SetMinSize(
+            (
+                DATA_VIEW_PANEL_MIN_SIZE[0],
+                height + max(0, viewport_height - bottom_height),
+            )
+        )
+        bottom_splitter.SetSashPosition(
+            self._stack_subtree_height(bottom_splitter.GetWindow1())
+        )
+
     def _on_stack_size(self: _DataViewStackState, stack: str, event: wx.SizeEvent) -> None:
+        self._sync_bottom_splitter_size(stack)
+        self._stack_windows[stack].Layout()
         self._update_stack_virtual_size(stack)
         self._update_stack_scrollbar_visibility(stack)
         event.Skip()
-
-    def _sync_data_view_panel_heights(self: _DataViewStackState, stack: str) -> None:
-        for panel in self._data_view_panels[stack]:
-            self._data_view_panel_heights[panel] = panel.GetSize().height
-
-    def _bottom_data_view_panel(
-        self: _DataViewStackState, stack: str
-    ) -> DataViewPanelHost | None:
-        pane = self._stack_roots[stack]
-        while isinstance(pane, wx.SplitterWindow):
-            pane = pane.GetWindow2()
-        if pane is None:
-            return None
-        return cast(DataViewPanelHost, pane)
-
-    def _on_bottom_handle_down(
-        self: _DataViewStackState, stack: str, event: wx.MouseEvent
-    ) -> None:
-        panel = self._bottom_data_view_panel(stack)
-        if panel is None:
-            return
-        self._sync_data_view_panel_heights(stack)
-        self._bottom_drag_start[stack] = (
-            wx.GetMousePosition().y,
-            self._data_view_panel_heights[panel],
-        )
-        self._stack_handles[stack].CaptureMouse()
-
-    def _on_bottom_handle_motion(
-        self: _DataViewStackState, stack: str, event: wx.MouseEvent
-    ) -> None:
-        start = self._bottom_drag_start.get(stack)
-        panel = self._bottom_data_view_panel(stack)
-        if start is None or panel is None or not event.Dragging():
-            return
-        start_y, start_height = start
-        # Use screen coordinates: the handle itself moves as the panel grows.
-        self._resize_data_view_panel(
-            stack, panel, start_height + wx.GetMousePosition().y - start_y
-        )
-
-    def _on_bottom_handle_up(
-        self: _DataViewStackState, stack: str, event: wx.MouseEvent
-    ) -> None:
-        self._bottom_drag_start.pop(stack, None)
-        handle = self._stack_handles[stack]
-        if handle.HasCapture():
-            handle.ReleaseMouse()
 
     def _on_data_view_sash_changing(
         self: _DataViewStackState,
@@ -861,28 +834,9 @@ class DataViewStackMixin:
         empty_state_sizer.Add(add_view_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
         empty_state_panel.SetSizer(empty_state_sizer)
         stack_sizer.Add(empty_state_panel, 0, wx.EXPAND)
-        bottom_resize_handle = wx.Panel(stack_scroller, wx.ID_ANY)
-        bottom_resize_handle.SetMinSize(
-            wx.Size(-1, self.data_view_panes_splitter.GetDefaultSashSize())
-        )
-        bottom_resize_handle.SetBackgroundColour(
-            wx.SystemSettings.GetColour(wx.SYS_COLOUR_3DSHADOW)
-        )
-        bottom_resize_handle.SetCursor(wx.Cursor(wx.CURSOR_SIZENS))
-        bottom_resize_handle.SetName(f"{stack} bottom panel resize handle")
-        bottom_resize_handle.Bind(
-            wx.EVT_LEFT_DOWN,
-            lambda event, stack=stack: self._on_bottom_handle_down(stack, event),
-        )
-        bottom_resize_handle.Bind(
-            wx.EVT_MOTION,
-            lambda event, stack=stack: self._on_bottom_handle_motion(stack, event),
-        )
-        bottom_resize_handle.Bind(
-            wx.EVT_LEFT_UP,
-            lambda event, stack=stack: self._on_bottom_handle_up(stack, event),
-        )
-        bottom_resize_handle.Hide()
+        stack_bottom_panel = wx.Panel(parent, wx.ID_ANY)
+        stack_bottom_panel.SetName(f"{stack} bottom scroll space")
+        stack_bottom_panel.Hide()
         stack_scroller.SetSizer(stack_sizer)
         stack_scroller.Bind(
             wx.EVT_SCROLLWIN,
@@ -894,7 +848,8 @@ class DataViewStackMixin:
         )
         self._stack_windows[stack] = stack_scroller
         self._stack_sizers[stack] = stack_sizer
-        self._stack_handles[stack] = bottom_resize_handle
+        self._stack_bottom_panels[stack] = stack_bottom_panel
+        self._stack_bottom_splitters[stack] = None
         self._empty_panels[stack] = empty_state_panel
         return stack_scroller
 
