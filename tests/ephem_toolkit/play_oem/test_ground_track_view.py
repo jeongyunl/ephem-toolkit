@@ -170,9 +170,7 @@ def test_pan_rotates_map_without_horizontal_viewport_drift(
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    view = ground_track.GroundTrackView(
-        cast(Any, None), "Test object"
-    )
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
     view.projection_name = name
     view.background_style = background_style
     view._figure = Figure()
@@ -234,6 +232,36 @@ def test_pan_rotates_map_without_horizontal_viewport_drift(
     assert view._axes.get_ylim()[1] == pytest.approx(original_ylim[1])
 
 
+def test_minimum_elevation_change_does_not_rebuild_the_map(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
+    view._last_time_s = 10.0
+
+    def fail_full_map_redraw() -> None:
+        pytest.fail("_draw_map() must not run for a minimum-elevation-only change")
+
+    monkeypatch.setattr(view, "_draw_map", fail_full_map_redraw)
+    view.set_minimum_elevation(15)
+
+    assert view.minimum_elevation_deg == 15
+    view.close()
+
+
+def test_ground_track_close_resets_playback_state() -> None:
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
+    view._effective_plot_range = (0.0, 30.0)
+    view._last_time_s = 10.0
+    view._last_footprints = cast(Any, object())
+
+    view.close()
+
+    assert view._effective_plot_range is None
+    assert view._last_time_s is None
+    assert view._last_footprints is None
+    assert view._store_track_query is None
+
+
 def test_ground_track_store_view_uses_bound_queries_and_point_footprints() -> None:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -265,9 +293,7 @@ def test_ground_track_store_view_uses_bound_queries_and_point_footprints() -> No
         coverage=(0.0, 30.0),
     )
 
-    view = ground_track.GroundTrackView(
-        cast(Any, None), "Test object"
-    )
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
     view._store_binding.bind(context)
     view._store_context = context
     view._effective_plot_range = context.bounds_s
@@ -402,7 +428,7 @@ def test_ground_track_range_update_preserves_track_during_pending_query(
     from matplotlib.lines import Line2D
 
     store = OemDataStore()
-    epoch = store.begin(1)
+    store.begin(1)
     context = StoreViewContext.capture(
         store,
         time_unit=TimeUnit.MINUTES,
@@ -466,7 +492,8 @@ def test_ground_track_range_update_preserves_track_during_pending_query(
 
 @pytest.mark.parametrize("projection", ground_track.PROJECTION_NAMES)
 def test_ground_track_remains_visible_during_pan_and_after_query_finishes(
-    monkeypatch: pytest.MonkeyPatch, projection: str,
+    monkeypatch: pytest.MonkeyPatch,
+    projection: str,
 ) -> None:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -532,7 +559,9 @@ def test_ground_track_remains_visible_during_pan_and_after_query_finishes(
         )
         release.set()
         future.result(timeout=10.0)
-        assert any(getattr(notice, "tier", None) == "ground-track" for notice in notices)
+        assert any(
+            getattr(notice, "tier", None) == "ground-track" for notice in notices
+        )
         view.update_from_store(context)
         assert view._store_track_query is not None
         assert view._store_track_query.coverage.complete
@@ -581,9 +610,7 @@ def test_ground_track_map_keeps_two_to_one_box_as_canvas_resizes() -> None:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    view = ground_track.GroundTrackView(
-        cast(Any, None), "Test object"
-    )
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
     view._figure = Figure(figsize=(8.0, 4.0), dpi=100)
     canvas = FigureCanvasAgg(view._figure)
     view._canvas = cast(Any, canvas)
@@ -686,7 +713,9 @@ def test_station_marker_selection_does_not_seek_playback() -> None:
     view.close()
 
 
-def test_station_updates_retain_viewport_and_remove_stale_markers() -> None:
+def test_station_updates_retain_viewport_and_remove_stale_markers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -704,6 +733,11 @@ def test_station_updates_retain_viewport_and_remove_stale_markers() -> None:
     view._select_station(first.station_id)
     view._axes.set_xlim(-1_000_000.0, 1_000_000.0)
     expected_xlim = view._axes.get_xlim()
+    monkeypatch.setattr(
+        view,
+        "_draw_map",
+        lambda: pytest.fail("station updates must not rebuild the map"),
+    )
 
     view.set_stations([replacement])
 
@@ -762,8 +796,7 @@ def test_wx_view_builds_controls_and_updates_minimum_elevation(wx_app: Any) -> N
         view._settings_panel.Expand()
         assert view._station_choice is not None
         assert (
-            view._station_choice.GetPosition().y
-            > view._minimum_control.GetPosition().y
+            view._station_choice.GetPosition().y > view._minimum_control.GetPosition().y
         )
         content = view._settings_panel.GetContentWindow()
         assert content.GetVirtualSize().width == content.GetClientSize().width

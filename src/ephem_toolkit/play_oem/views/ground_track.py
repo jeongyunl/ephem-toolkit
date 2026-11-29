@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -69,6 +71,8 @@ BACKGROUND_RENDER_SIZE = (1080, 540)
 _SCROLLBAR_RANGE = 1000
 _SCROLLBAR_THUMB_SIZE = 80
 _SCROLLBAR_TRAVEL = _SCROLLBAR_RANGE - _SCROLLBAR_THUMB_SIZE
+
+
 def _scrollbar_metrics(
     low: float,
     high: float,
@@ -151,6 +155,59 @@ def _make_projection(name: str, center_longitude_deg: float) -> Any:
     )
 
 
+@lru_cache(maxsize=3)
+def _read_background_image(filename: str) -> np.ndarray:
+    source = matplotlib_image.imread(
+        str(Path(__file__).parent.parent / "assets" / filename)
+    )
+    if np.issubdtype(source.dtype, np.integer):
+        source = source.astype(np.float32) / np.iinfo(source.dtype).max
+    return np.asarray(source)
+
+
+@lru_cache(maxsize=8)
+def _render_background(
+    projection_name: str,
+    center_longitude_deg: float,
+    background_style: str,
+    world_low: float,
+    world_high: float,
+    pole_low: float,
+    pole_high: float,
+) -> np.ndarray:
+    """Render the equirectangular background once for each map geometry."""
+    source = _read_background_image(BACKGROUND_FILES[background_style])
+    projection = _make_projection(projection_name, center_longitude_deg)
+    width, height = BACKGROUND_RENDER_SIZE
+    x = np.linspace(world_low, world_high, width)
+    y = np.linspace(pole_low, pole_high, height)
+    projected_x, projected_y = np.meshgrid(x, y)
+    longitude, latitude = projection(projected_x, projected_y, inverse=True)
+    roundtrip_x, roundtrip_y = projection(longitude, latitude)
+    x_tolerance = (world_high - world_low) / (width - 1)
+    y_tolerance = (pole_high - pole_low) / (height - 1)
+    valid = (
+        np.isfinite(longitude)
+        & np.isfinite(latitude)
+        & (latitude >= -90.0)
+        & (latitude <= 90.0)
+        & (np.abs(roundtrip_x - projected_x) <= x_tolerance)
+        & (np.abs(roundtrip_y - projected_y) <= y_tolerance)
+    )
+    safe_longitude = np.where(valid, longitude, 0.0)
+    safe_latitude = np.where(valid, latitude, 0.0)
+    source_columns = np.mod(safe_longitude + 180.0, 360.0) * (source.shape[1] / 360.0)
+    source_rows = (90.0 - safe_latitude) * (source.shape[0] / 180.0)
+    columns = np.clip(source_columns.astype(int), 0, source.shape[1] - 1)
+    rows = np.clip(source_rows.astype(int), 0, source.shape[0] - 1)
+    rendered = source[rows, columns]
+    if rendered.shape[2] == 3:
+        rendered = np.dstack((rendered, np.ones(valid.shape)))
+    rendered = rendered.copy()
+    rendered[~valid, 3] = 0.0
+    return rendered
+
+
 def _normalized_longitude(longitude_deg: float) -> float:
     return ((longitude_deg + 180.0) % 360.0) - 180.0
 
@@ -204,6 +261,29 @@ def _boundary_runs(
     return split_ground_track_runs(coordinates, center_longitude_deg)
 
 
+def _track_status_message(
+    effective_plot_range: tuple[float, float] | None,
+    store_query: StoreQuery[GroundTrackGroups] | None,
+    had_track_artists: bool,
+    snapshot_is_loading: bool,
+) -> str:
+    if effective_plot_range is None:
+        return "Plot range does not overlap OEM coverage"
+    if store_query is None:
+        return "" if had_track_artists else "Ground track data is loading"
+    if not store_query.value:
+        if not store_query.coverage.complete:
+            return (
+                ""
+                if had_track_artists or not snapshot_is_loading
+                else "Ground track data is loading"
+            )
+        return "No ground track samples in plot range"
+    if not store_query.coverage.complete:
+        return "Ground track coverage is partial"
+    return ""
+
+
 class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
     """Map projection, track, current marker and coverage in a wx panel."""
 
@@ -248,7 +328,6 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._track_artists: list[Any] = []
         self._track_artist_binding = StoreLineSegmentBinding()
         self._track_status_artist: Any = None
-        self._effective_plot_range: tuple[float, float] | None = None
         self._marker: Line2D | None = None
         self._horizon_artist: LineCollection | None = None
         self._minimum_artist: LineCollection | None = None
@@ -266,14 +345,30 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._horizontal_scroll: wx.ScrollBar | None = None
         self._vertical_scroll: wx.ScrollBar | None = None
         self._syncing_limits = False
-        self._last_time_s: float | None = None
-        self._last_footprints: GroundFootprints | None = None
         self._store_context: StoreViewContext | None = None
         self._store_binding = StoreViewBinding(
             ("ground-track", "earth-fixed", "footprints")
         )
+        self._effective_plot_range: tuple[float, float] | None = None
+        self._last_time_s: float | None = None
+        self._last_footprints: GroundFootprints | None = None
         self._store_track_query: StoreQuery[GroundTrackGroups] | None = None
         self._initialize_range_lifecycle()
+
+    def _invalidate_canvas(self) -> None:
+        if self._canvas is not None:
+            self._canvas.draw_idle()
+
+    def _redraw_map(self) -> None:
+        self._draw_map()
+        self._invalidate_canvas()
+
+    def _replay_last_time(self) -> None:
+        if self._last_time_s is None:
+            return
+        current_time = self._last_time_s
+        self._last_time_s = None
+        self.update(current_time)
 
     def build_from_store(self, context: StoreViewContext, /) -> wx.Window:
         """Build from range-bound, store-owned Ground Track results."""
@@ -300,32 +395,15 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._apply_range_lifecycle(context.plot_range, context.coverage)
         self._mark_view_content_changed()
         self._update_track_artists()
-        if self._last_time_s is not None:
-            current_time = self._last_time_s
-            self._last_time_s = None
-            self.update(current_time)
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._replay_last_time()
+        self._invalidate_canvas()
 
-    def _build_panel(self) -> wx.Window:
-        panel = wx.Panel(self._parent, wx.ID_ANY)
-        panel.SetWindowVariant(wx.WINDOW_VARIANT_SMALL)
-        self._panel = panel
-        self._figure = create_figure((9.0, 5.0), constrained_layout=False)
-        self._axes = self._figure.add_subplot(111)
-        self._canvas = FigureCanvasWxAgg(panel, wx.ID_ANY, self._figure)
-        self._canvas.SetMinSize(DATA_VIEW_PANEL_MIN_SIZE)
-        toolbar = GroundTrackToolbar(self._canvas, self._pan_map)
-        toolbar.Realize()
-        toolbar.pan()
-        toolbar.Hide()
-        settings_panel = FloatingPanel(
-            panel,
-            name="Ground Track settings",
-        )
+    def _build_settings_controls(self, panel: wx.Panel) -> None:
+        settings_panel = FloatingPanel(panel, name="Ground Track settings")
         self._settings_panel = settings_panel
         controls_panel = settings_panel.GetContentWindow()
         controls_panel.SetName("Ground Track controls")
+
         projection = wx.Choice(controls_panel, choices=list(PROJECTION_NAMES))
         projection.SetStringSelection(self.projection_name)
         background = wx.Choice(controls_panel, choices=list(BACKGROUND_CHOICES))
@@ -350,9 +428,10 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._station_layer_control = station_layer
         self._station_labels_control = station_labels
         self._station_choice = station_choice
-        compact_controls((projection, background, center, minimum))
         self._center_control = center
         self._minimum_control = minimum
+
+        compact_controls((projection, background, center, minimum))
         controls = wx.BoxSizer(wx.HORIZONTAL)
         controls.Add(
             wx.StaticText(controls_panel, label="Projection"),
@@ -382,6 +461,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             4,
         )
         controls.Add(minimum, 0)
+
         navigation = wx.BoxSizer(wx.HORIZONTAL)
         reset_view = wx.Button(
             controls_panel, label=" Reset view ", style=wx.BU_EXACTFIT
@@ -389,11 +469,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         zoom_in = wx.Button(controls_panel, label="+", style=wx.BU_EXACTFIT)
         zoom_out = wx.Button(controls_panel, label="−", style=wx.BU_EXACTFIT)
         navigation_buttons = (reset_view, zoom_in, zoom_out)
-        # Keep GTK checkboxes on their native theme sizing. Compacting their CSS
-        # padding can make GTK allocate a negative check-indicator area in narrow
-        # scrolled layouts (gtk_box_gadget_distribute: size >= 0).
         compact_controls((*navigation_buttons, station_choice))
-        # Give adjacent buttons enough height for the native checkbox contents.
         control_height = max(
             projection.GetMinSize().height,
             station_layer.GetBestSize().height,
@@ -420,11 +496,26 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             4,
         )
         navigation.Add(station_choice, 0, wx.ALIGN_CENTER_VERTICAL)
+
         controls_sizer = wx.BoxSizer(wx.VERTICAL)
         controls_sizer.Add(controls, 0, wx.EXPAND)
         controls_sizer.AddSpacer(2)
         controls_sizer.Add(navigation, 0, wx.EXPAND)
         settings_panel.SetContentSizer(controls_sizer)
+
+        projection.Bind(wx.EVT_CHOICE, self._on_projection_choice)
+        background.Bind(wx.EVT_CHOICE, self._on_background_choice)
+        center.Bind(wx.EVT_SPINCTRLDOUBLE, self._on_center_control)
+        center.Bind(wx.EVT_TEXT_ENTER, self._on_center_control)
+        minimum.Bind(wx.EVT_SPINCTRL, self._on_minimum_control)
+        station_layer.Bind(wx.EVT_CHECKBOX, self._on_station_layer_toggle)
+        station_labels.Bind(wx.EVT_CHECKBOX, self._on_station_labels_toggle)
+        station_choice.Bind(wx.EVT_CHOICE, self._on_station_choice)
+        reset_view.Bind(wx.EVT_BUTTON, lambda _event: self._reset_view())
+        zoom_in.Bind(wx.EVT_BUTTON, lambda _event: self._zoom(0.7))
+        zoom_out.Bind(wx.EVT_BUTTON, lambda _event: self._zoom(1.0 / 0.7))
+
+    def _build_floating_panels(self, panel: wx.Panel) -> None:
         legend_panel = FloatingMatplotlibLegend(
             panel,
             name="Ground Track legend",
@@ -449,22 +540,26 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         coordinate_sizer.Add(self._coordinate_readout, 0, wx.EXPAND)
         coordinate_panel.SetContentSizer(coordinate_sizer)
 
+    def _build_panel(self) -> wx.Window:
+        panel = wx.Panel(self._parent, wx.ID_ANY)
+        panel.SetWindowVariant(wx.WINDOW_VARIANT_SMALL)
+        self._panel = panel
+        self._figure = create_figure((9.0, 5.0), constrained_layout=False)
+        self._axes = self._figure.add_subplot(111)
+        self._canvas = FigureCanvasWxAgg(panel, wx.ID_ANY, self._figure)
+        self._canvas.SetMinSize(DATA_VIEW_PANEL_MIN_SIZE)
+        toolbar = GroundTrackToolbar(self._canvas, self._pan_map)
+        toolbar.Realize()
+        toolbar.pan()
+        toolbar.Hide()
+        self._build_settings_controls(panel)
+        self._build_floating_panels(panel)
+
         sizer = wx.BoxSizer(wx.VERTICAL)
         map_row = wx.BoxSizer(wx.HORIZONTAL)
         map_row.Add(self._canvas, 1, wx.EXPAND)
         sizer.Add(map_row, 1, wx.EXPAND)
         panel.SetSizer(sizer)
-        projection.Bind(wx.EVT_CHOICE, self._on_projection_choice)
-        background.Bind(wx.EVT_CHOICE, self._on_background_choice)
-        center.Bind(wx.EVT_SPINCTRLDOUBLE, self._on_center_control)
-        center.Bind(wx.EVT_TEXT_ENTER, self._on_center_control)
-        minimum.Bind(wx.EVT_SPINCTRL, self._on_minimum_control)
-        station_layer.Bind(wx.EVT_CHECKBOX, self._on_station_layer_toggle)
-        station_labels.Bind(wx.EVT_CHECKBOX, self._on_station_labels_toggle)
-        station_choice.Bind(wx.EVT_CHOICE, self._on_station_choice)
-        reset_view.Bind(wx.EVT_BUTTON, lambda _event: self._reset_view())
-        zoom_in.Bind(wx.EVT_BUTTON, lambda _event: self._zoom(0.7))
-        zoom_out.Bind(wx.EVT_BUTTON, lambda _event: self._zoom(1.0 / 0.7))
         self._canvas.mpl_connect("button_release_event", self._on_navigation_release)
         self._canvas.mpl_connect("button_press_event", self._on_map_press)
         self._canvas.mpl_connect("button_release_event", self._on_map_release)
@@ -501,13 +596,36 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             (artist.get_xdata(), artist.get_ydata()) for artist in self._track_artists
         )
         self._track_artist_binding.clear()
-        # Clearing and rebuilding the axes changes its limits several times.
-        # Those are implementation details of the redraw, not map navigation;
-        # do not let the x-limit callback reinterpret them as a new center.
         self._syncing_limits = True
         axes.clear()
         self._track_artists.clear()
         self._track_status_artist = None
+        self._configure_map_axes(axes)
+        self._syncing_limits = False
+        self._draw_station_artists()
+
+        if self._store_context is None:
+            axes.set_axis_off()
+            axes.text(
+                0.5,
+                0.5,
+                "Load an Earth-centered OEM to view its ground track.",
+                ha="center",
+                va="center",
+                wrap=True,
+                transform=axes.transAxes,
+            )
+            self._figure.subplots_adjust(left=0.04, right=0.98, bottom=0.08, top=0.9)
+            self._draw_legend([])
+            return
+
+        self._draw_store_overlay(previous_projection, previous_tracks)
+        self._figure.subplots_adjust(left=0.08, right=0.98, bottom=0.08, top=0.95)
+        if current_time_s is not None:
+            self.update(current_time_s)
+
+    def _configure_map_axes(self, axes: Any) -> None:
+        """Create the projection, graticule, ticks, extent, and background."""
         self._projection = _make_projection(
             self.projection_name, self.center_longitude_deg
         )
@@ -557,7 +675,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
 
         edge_x, _ = self._projection([west, east], [0.0, 0.0], errcheck=True)
         world_x = np.asarray(edge_x, dtype=float)
-        pole_x, pole_y = self._projection(
+        _, pole_y = self._projection(
             np.array([self.center_longitude_deg, self.center_longitude_deg]),
             np.array([-90.0, 90.0]),
             errcheck=True,
@@ -566,24 +684,15 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         axes.set_ylim(float(np.min(pole_y)), float(np.max(pole_y)))
         axes.margins(0.0)
         self._draw_background(axes, world_x, pole_y)
-        self._syncing_limits = False
-        self._draw_station_artists()
 
-        if self._store_context is None:
-            axes.set_axis_off()
-            axes.text(
-                0.5,
-                0.5,
-                "Load an Earth-centered OEM to view its ground track.",
-                ha="center",
-                va="center",
-                wrap=True,
-                transform=axes.transAxes,
-            )
-            self._figure.subplots_adjust(left=0.04, right=0.98, bottom=0.08, top=0.9)
-            self._draw_legend([])
+    def _draw_store_overlay(
+        self,
+        previous_projection: Any,
+        previous_tracks: Sequence[tuple[Any, Any]],
+    ) -> None:
+        if self._axes is None:
             return
-
+        axes = self._axes
         self._track_status_artist = axes.text(
             0.5,
             0.5,
@@ -637,6 +746,9 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         axes.add_collection(self._horizon_artist)
         axes.add_collection(self._minimum_artist)
         axes.add_line(self._minimum_point_artist)
+        self._draw_legend(self._ground_track_legend_handles())
+
+    def _ground_track_legend_handles(self) -> list[Line2D]:
         handles = [
             Line2D([], [], color="#3b5ccc", linewidth=1.8, label="Ground track"),
             Line2D(
@@ -682,10 +794,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                     label="Ground station",
                 )
             )
-        self._draw_legend(handles)
-        self._figure.subplots_adjust(left=0.08, right=0.98, bottom=0.08, top=0.95)
-        if current_time_s is not None:
-            self.update(current_time_s)
+        return handles
 
     def _draw_reprojected_track(
         self, previous_projection: Any, tracks: Sequence[tuple[Any, Any]]
@@ -712,7 +821,23 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                 )
                 segments.append((np.asarray(projected_x), np.asarray(projected_y)))
                 markers.append("o" if len(run.timestamps_s) == 1 else None)
-        self._track_artists = list(
+        self._track_artists = self._sync_track_artists(segments, markers)
+        if self._track_artists and self._track_status_artist is not None:
+            self._track_status_artist.set_text("")
+            self._track_status_artist.set_visible(False)
+
+    def _draw_legend(self, handles: Sequence[Line2D]) -> None:
+        if self._legend_panel is not None:
+            self._legend_panel.set_handles(handles)
+
+    def _sync_track_artists(
+        self,
+        segments: Sequence[tuple[np.ndarray, np.ndarray]],
+        markers: Sequence[str | None],
+    ) -> list[Any]:
+        if self._axes is None:
+            return []
+        return list(
             self._track_artist_binding.sync(
                 self._axes,
                 segments,
@@ -723,13 +848,34 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                 label="Ground Track",
             )
         )
-        if self._track_artists and self._track_status_artist is not None:
-            self._track_status_artist.set_text("")
-            self._track_status_artist.set_visible(False)
 
-    def _draw_legend(self, handles: Sequence[Line2D]) -> None:
-        if self._legend_panel is not None:
-            self._legend_panel.set_handles(handles)
+    def _clear_station_artists(self) -> None:
+        for artist in self._station_artists.values():
+            artist.remove()
+        for artist in self._station_label_artists.values():
+            artist.remove()
+        if self._station_selection_artist is not None:
+            self._station_selection_artist.remove()
+        self._station_artists.clear()
+        self._station_label_artists.clear()
+        self._station_selection_artist = None
+
+    def _refresh_station_artists(self) -> None:
+        if self._axes is None:
+            return
+        self._clear_station_artists()
+        self._draw_station_artists()
+        handles = (
+            self._ground_track_legend_handles()
+            if self._store_context is not None
+            else []
+        )
+        self._draw_legend(handles)
+        self._invalidate_canvas()
+
+    def _sync_station_ui(self) -> None:
+        self._refresh_station_controls()
+        self._refresh_station_artists()
 
     def _draw_station_artists(self) -> None:
         if self._axes is None or self._projection is None:
@@ -830,14 +976,18 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                 if item.station_id == station_id
             )
             self._station_choice.SetSelection(index)
-        for current_id, label in self._station_label_artists.items():
-            label.set_visible(self._show_station_labels or current_id == station_id)
+        self._sync_station_label_visibility()
         if self._station_selection_artist is not None:
             marker = self._station_artists[station_id]
             self._station_selection_artist.set_data(*marker.get_data())
             self._station_selection_artist.set_visible(True)
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._invalidate_canvas()
+
+    def _sync_station_label_visibility(self) -> None:
+        for station_id, label in self._station_label_artists.items():
+            label.set_visible(
+                self._show_station_labels or station_id == self._selected_station_id
+            )
 
     def _on_station_choice(self, _event: wx.CommandEvent) -> None:
         if self._station_choice is None:
@@ -848,20 +998,12 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
 
     def _on_station_layer_toggle(self, event: wx.CommandEvent) -> None:
         self._show_stations = event.IsChecked()
-        if self._station_labels_control is not None:
-            self._station_labels_control.Enable(
-                bool(self._stations) and self._show_stations
-            )
-        self._redraw_map_preserving_limits()
+        self._sync_station_ui()
 
     def _on_station_labels_toggle(self, event: wx.CommandEvent) -> None:
         self._show_station_labels = event.IsChecked()
-        for station_id, label in self._station_label_artists.items():
-            label.set_visible(
-                self._show_station_labels or station_id == self._selected_station_id
-            )
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._sync_station_label_visibility()
+        self._invalidate_canvas()
 
     def _on_map_press(self, event: Any) -> None:
         if (
@@ -892,20 +1034,6 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                 self._select_station(station_id)
                 return
 
-    def _redraw_map_preserving_limits(self) -> None:
-        if self._axes is None:
-            return
-        xlim, ylim = self._axes.get_xlim(), self._axes.get_ylim()
-        self._draw_map()
-        self._syncing_limits = True
-        try:
-            self._axes.set_xlim(xlim)
-            self._axes.set_ylim(ylim)
-        finally:
-            self._syncing_limits = False
-        if self._canvas is not None:
-            self._canvas.draw_idle()
-
     def set_stations(self, stations: Sequence[GroundStation]) -> None:
         """Refresh markers while retaining the selected station when possible."""
         self._stations = tuple(stations)
@@ -914,49 +1042,21 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             for station in self._stations
         ):
             self._selected_station_id = None
-        self._refresh_station_controls()
-        self._redraw_map_preserving_limits()
+        self._sync_station_ui()
 
     def _draw_background(
         self, axes: Any, world_x: np.ndarray, pole_y: np.ndarray
     ) -> None:
         """Reproject the selected global equirectangular image into the map axes."""
-        from pathlib import Path
-
-        filename = BACKGROUND_FILES[self.background_style]
-        source = matplotlib_image.imread(
-            str(Path(__file__).parent.parent / "assets" / filename)
+        rendered = _render_background(
+            self.projection_name,
+            self.center_longitude_deg,
+            self.background_style,
+            float(world_x.min()),
+            float(world_x.max()),
+            float(np.min(pole_y)),
+            float(np.max(pole_y)),
         )
-        if np.issubdtype(source.dtype, np.integer):
-            source = source.astype(np.float32) / np.iinfo(source.dtype).max
-        width, height = BACKGROUND_RENDER_SIZE
-        x = np.linspace(float(world_x.min()), float(world_x.max()), width)
-        y = np.linspace(float(np.min(pole_y)), float(np.max(pole_y)), height)
-        projected_x, projected_y = np.meshgrid(x, y)
-        longitude, latitude = self._projection(projected_x, projected_y, inverse=True)
-        roundtrip_x, roundtrip_y = self._projection(longitude, latitude)
-        x_tolerance = (x[-1] - x[0]) / (width - 1)
-        y_tolerance = (y[-1] - y[0]) / (height - 1)
-        valid = (
-            np.isfinite(longitude)
-            & np.isfinite(latitude)
-            & (latitude >= -90.0)
-            & (latitude <= 90.0)
-            & (np.abs(roundtrip_x - projected_x) <= x_tolerance)
-            & (np.abs(roundtrip_y - projected_y) <= y_tolerance)
-        )
-        safe_longitude = np.where(valid, longitude, 0.0)
-        safe_latitude = np.where(valid, latitude, 0.0)
-        source_columns = np.mod(safe_longitude + 180.0, 360.0) * (
-            source.shape[1] / 360.0
-        )
-        source_rows = (90.0 - safe_latitude) * (source.shape[0] / 180.0)
-        columns = np.clip(source_columns.astype(int), 0, source.shape[1] - 1)
-        rows = np.clip(source_rows.astype(int), 0, source.shape[0] - 1)
-        rendered = source[rows, columns]
-        if rendered.shape[2] == 3:
-            rendered = np.dstack((rendered, np.ones(valid.shape)))
-        rendered[~valid, 3] = 0.0
         axes.imshow(
             rendered,
             extent=(
@@ -973,15 +1073,11 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
 
     def _on_background_choice(self, event: wx.CommandEvent) -> None:
         self.background_style = event.GetString()
-        self._draw_map()
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._redraw_map()
 
     def _on_projection_choice(self, event: wx.CommandEvent) -> None:
         self.projection_name = event.GetString()
-        self._draw_map()
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._redraw_map()
 
     def _on_center_control(self, _event: wx.CommandEvent) -> None:
         if self._center_control is None:
@@ -990,9 +1086,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             self._center_control.GetValue()
         )
         self._center_control.SetValue(self.center_longitude_deg)
-        self._draw_map()
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._redraw_map()
 
     def _on_minimum_control(self, event: wx.CommandEvent) -> None:
         self.set_minimum_elevation(event.GetInt())
@@ -1000,27 +1094,24 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             self._on_minimum_elevation(self.minimum_elevation_deg)
 
     def set_minimum_elevation(self, value: int) -> None:
-        previous_xlim = self._axes.get_xlim() if self._axes is not None else None
-        previous_ylim = self._axes.get_ylim() if self._axes is not None else None
         self.minimum_elevation_deg = int(value)
         if self._minimum_control is not None:
             self._minimum_control.SetValue(self.minimum_elevation_deg)
+        current_time_s = self._last_time_s
+        self._last_time_s = None
         self._last_footprints = None
-        if self._axes is not None:
-            self._draw_map()
-            if previous_xlim is not None and previous_ylim is not None:
-                self._axes.set_xlim(previous_xlim)
-                self._axes.set_ylim(previous_ylim)
-            if self._canvas is not None:
-                self._canvas.draw_idle()
+        if self._store_context is not None:
+            self._draw_legend(self._ground_track_legend_handles())
+        if current_time_s is not None:
+            self.update(current_time_s)
+        if self._store_context is None:
+            self._invalidate_canvas()
 
     def _reset_view(self) -> None:
         self.center_longitude_deg = DEFAULT_CENTER_LONGITUDE_DEG
         if self._center_control is not None:
             self._center_control.SetValue(self.center_longitude_deg)
-        self._draw_map()
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._redraw_map()
 
     def _zoom(
         self, factor: float, x: float | None = None, y: float | None = None
@@ -1032,8 +1123,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         y = (ylim[0] + ylim[1]) * 0.5 if y is None else y
         self._axes.set_xlim(x + (xlim[0] - x) * factor, x + (xlim[1] - x) * factor)
         self._axes.set_ylim(y + (ylim[0] - y) * factor, y + (ylim[1] - y) * factor)
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._invalidate_canvas()
 
     def _on_limits_changed(self, _axes: Any) -> None:
         self._sync_center_from_extent()
@@ -1073,8 +1163,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         if self._center_control is not None:
             self._center_control.SetValue(self.center_longitude_deg)
         self._update_scrollbars()
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._invalidate_canvas()
 
     def _on_navigation_release(self, _event: Any) -> None:
         self._sync_center_from_extent()
@@ -1103,8 +1192,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         if self._center_control is not None:
             self._center_control.SetValue(self.center_longitude_deg)
         self._update_scrollbars()
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._invalidate_canvas()
 
     def _update_scrollbars(self) -> None:
         if (
@@ -1140,8 +1228,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         world_x = abs(float(self._projection(180.0, 0.0)[0]))
         center = _scrollbar_center(event.GetPosition(), span, world_x)
         self._axes.set_xlim(center - span * 0.5, center + span * 0.5)
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._invalidate_canvas()
 
     def _on_vertical_scroll(self, event: wx.ScrollEvent) -> None:
         if self._axes is None:
@@ -1149,12 +1236,9 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         low, high = sorted(self._axes.get_ylim())
         span = high - low
         world_y = abs(float(self._projection(0.0, 90.0)[1]))
-        center = _scrollbar_center(
-            event.GetPosition(), span, world_y, reverse=True
-        )
+        center = _scrollbar_center(event.GetPosition(), span, world_y, reverse=True)
         self._axes.set_ylim(center - span * 0.5, center + span * 0.5)
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._invalidate_canvas()
 
     @staticmethod
     def _boundary_segments(
@@ -1188,6 +1272,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._last_footprints = None
         if self._coordinate_readout is not None:
             self._coordinate_readout.SetLabel(message)
+        self._invalidate_canvas()
 
     def set_time_range(
         self, bounds: ResolvedTimeRange | None, _coverage: tuple[float, float], /
@@ -1201,12 +1286,8 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._store_context = context
         self._effective_plot_range = context.bounds_s
         self._update_track_artists()
-        if self._last_time_s is not None:
-            current_time = self._last_time_s
-            self._last_time_s = None
-            self.update(current_time)
-        if self._canvas is not None:
-            self._canvas.draw_idle()
+        self._replay_last_time()
+        self._invalidate_canvas()
 
     def _update_track_artists(self) -> None:
         if self._axes is None or self._projection is None:
@@ -1236,9 +1317,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                         + self.center_longitude_deg
                     )
                     latitude_deg = np.rad2deg(values[indices, latitude_index])
-                    x, y = self._projection(
-                        longitude_deg, latitude_deg, errcheck=True
-                    )
+                    x, y = self._projection(longitude_deg, latitude_deg, errcheck=True)
                     segments.append((np.asarray(x), np.asarray(y)))
                     markers.append("o" if len(indices) == 1 else None)
         preserve_pending_track = bool(
@@ -1251,38 +1330,19 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         if preserve_pending_track:
             track_artists = tuple(self._track_artists)
         else:
-            track_artists = self._track_artist_binding.sync(
-                self._axes,
-                segments,
-                color="#3b5ccc",
-                linewidth=1.8,
-                markers=markers,
-                zorder=3,
-                label="Ground Track",
-            )
+            track_artists = self._sync_track_artists(segments, markers)
         self._track_artists = list(track_artists)
         if self._track_status_artist is not None:
-            if self._effective_plot_range is None:
-                message = "Plot range does not overlap OEM coverage"
-            elif store_query is None:
-                message = "" if had_track_artists else "Ground track data is loading"
-            elif not store_query.value:
-                if not store_query.coverage.complete:
-                    snapshot_is_loading = (
-                        self._store_context is not None
-                        and self._store_context.snapshot.status is LoadStatus.LOADING
-                    )
-                    message = (
-                        ""
-                        if had_track_artists or not snapshot_is_loading
-                        else "Ground track data is loading"
-                    )
-                else:
-                    message = "No ground track samples in plot range"
-            elif not store_query.coverage.complete:
-                message = "Ground track coverage is partial"
-            else:
-                message = ""
+            snapshot_is_loading = (
+                self._store_context is not None
+                and self._store_context.snapshot.status is LoadStatus.LOADING
+            )
+            message = _track_status_message(
+                self._effective_plot_range,
+                store_query,
+                had_track_artists,
+                snapshot_is_loading,
+            )
             self._track_status_artist.set_text(message)
             self._track_status_artist.set_visible(bool(message))
 
@@ -1300,32 +1360,30 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             or not self._effective_plot_range[0] <= t_s <= self._effective_plot_range[1]
         ):
             self._hide_dynamic_position("Playback time outside plot range")
-            self._canvas.draw_idle()
             return
+
         try:
             state = context.store.earth_fixed_state_at(context.snapshot, t_s)
             if state.state_m is None:
                 self._hide_dynamic_position("Current position unavailable")
-                self._canvas.draw_idle()
                 return
             position_itrf_m = state.state_m[:3]
             geodetic = _ecef_to_wgs84_geodetic(position_itrf_m.reshape(1, 3))[0]
         except (GroundTrackPreparationError, ValueError, RuntimeError) as error:
             self._hide_dynamic_position(f"Current position unavailable: {error}")
-            self._canvas.draw_idle()
             return
         latitude_rad, longitude_rad, altitude_m = geodetic
         if not np.isfinite(geodetic).all() or altitude_m < 0.0:
             self._hide_dynamic_position("Current position unavailable")
-            self._canvas.draw_idle()
             return
 
         relative_lon_deg = _normalized_longitude(
             float(np.rad2deg(longitude_rad)) - self.center_longitude_deg
         )
-        current_lon_deg = relative_lon_deg + self.center_longitude_deg
         marker_x, marker_y = self._projection(
-            current_lon_deg, float(np.rad2deg(latitude_rad)), errcheck=True
+            relative_lon_deg + self.center_longitude_deg,
+            float(np.rad2deg(latitude_rad)),
+            errcheck=True,
         )
         if self._marker is not None:
             self._marker.set_data([marker_x], [marker_y])
@@ -1336,70 +1394,70 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             )
 
         try:
-            self._last_footprints = context.footprints(
-                t_s, self.minimum_elevation_deg
-            )
+            self._last_footprints = context.footprints(t_s, self.minimum_elevation_deg)
         except (ValueError, RuntimeError) as error:
             self._hide_dynamic_position(f"Coverage unavailable: {error}")
-            self._canvas.draw_idle()
             return
         if self._last_footprints is None:
             self._hide_dynamic_position("Coverage unavailable")
-            self._canvas.draw_idle()
             return
-        if self._last_footprints is not None:
-            if self._horizon_artist is not None:
-                self._horizon_artist.set_segments(
-                    self._boundary_segments(
-                        self._projection,
-                        self._last_footprints.horizon,
-                        self.center_longitude_deg,
-                    )
+        if self._horizon_artist is not None:
+            self._horizon_artist.set_segments(
+                self._boundary_segments(
+                    self._projection,
+                    self._last_footprints.horizon,
+                    self.center_longitude_deg,
                 )
-            if self._minimum_artist is not None:
-                minimum_boundary = self._last_footprints.minimum_elevation
-                self._minimum_artist.set_segments(
-                    self._boundary_segments(
-                        self._projection,
-                        (
-                            None
-                            if minimum_boundary is not None
-                            and minimum_boundary.collapsed
-                            else minimum_boundary
-                        ),
-                        self.center_longitude_deg,
-                    )
+            )
+        if self._minimum_artist is not None:
+            minimum_boundary = self._last_footprints.minimum_elevation
+            self._minimum_artist.set_segments(
+                self._boundary_segments(
+                    self._projection,
+                    (
+                        None
+                        if minimum_boundary is not None and minimum_boundary.collapsed
+                        else minimum_boundary
+                    ),
+                    self.center_longitude_deg,
                 )
-                if minimum_boundary is not None and minimum_boundary.collapsed:
-                    point_lon = (
-                        _normalized_longitude(
-                            float(np.rad2deg(minimum_boundary.longitude_rad[0]))
-                            - self.center_longitude_deg
-                        )
-                        + self.center_longitude_deg
+            )
+            if minimum_boundary is not None and minimum_boundary.collapsed:
+                point_lon = (
+                    _normalized_longitude(
+                        float(np.rad2deg(minimum_boundary.longitude_rad[0]))
+                        - self.center_longitude_deg
                     )
-                    point_x, point_y = self._projection(
-                        point_lon, float(np.rad2deg(minimum_boundary.latitude_rad[0]))
-                    )
-                    if self._minimum_point_artist is not None:
-                        self._minimum_point_artist.set_data([point_x], [point_y])
-                elif self._minimum_point_artist is not None:
-                    self._minimum_point_artist.set_data([], [])
-        self._canvas.draw_idle()
+                    + self.center_longitude_deg
+                )
+                point_x, point_y = self._projection(
+                    point_lon,
+                    float(np.rad2deg(minimum_boundary.latitude_rad[0])),
+                )
+                if self._minimum_point_artist is not None:
+                    self._minimum_point_artist.set_data([point_x], [point_y])
+            elif self._minimum_point_artist is not None:
+                self._minimum_point_artist.set_data([], [])
+        self._invalidate_canvas()
 
     def close(self) -> None:
         self._store_binding.close()
         self._store_context = None
+        self._effective_plot_range = None
+        self._last_time_s = None
+        self._last_footprints = None
         self._store_track_query = None
-        if self._settings_panel is not None:
-            self._settings_panel.Close()
-        if self._legend_panel is not None:
-            self._legend_panel.Close()
-        if self._coordinate_panel is not None:
-            self._coordinate_panel.Close()
+        for panel in (
+            self._settings_panel,
+            self._legend_panel,
+            self._coordinate_panel,
+        ):
+            if panel is not None:
+                panel.Close()
         self._settings_panel = None
         self._legend_panel = None
         self._coordinate_panel = None
+        self._coordinate_readout = None
         self._canvas = None
         self._panel = None
         self._figure = None
@@ -1411,4 +1469,6 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._horizon_artist = None
         self._minimum_artist = None
         self._minimum_point_artist = None
-        self._coordinate_readout = None
+        self._station_artists.clear()
+        self._station_label_artists.clear()
+        self._station_selection_artist = None
