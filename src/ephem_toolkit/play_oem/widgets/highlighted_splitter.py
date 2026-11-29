@@ -5,6 +5,9 @@ from __future__ import annotations
 import wx
 
 
+SASH_PAINT_WIDTH = 3
+
+
 class HighlightedSplitterWindow(wx.SplitterWindow):
     """Splitter whose sash is painted in the system highlight colour while hovered or dragged.
 
@@ -75,13 +78,30 @@ class HighlightedSplitterWindow(wx.SplitterWindow):
 
     def _on_paint(self, event: wx.PaintEvent) -> None:
         rect = self.sash_rect()
-        if not (self.hovered or self.grabbed) or rect.IsEmpty():
+        if rect.IsEmpty():
             event.Skip()
             return
         dc = wx.PaintDC(self)
         dc.SetPen(wx.TRANSPARENT_PEN)
-        dc.SetBrush(wx.Brush(wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT)))
+        dc.SetBrush(wx.Brush(self.GetBackgroundColour()))
         dc.DrawRectangle(rect)
+        if self.GetSplitMode() == wx.SPLIT_VERTICAL:
+            width = min(SASH_PAINT_WIDTH, rect.width)
+            sash_rect = wx.Rect(
+                rect.x + (rect.width - width) // 2, rect.y, width, rect.height
+            )
+        else:
+            height = min(SASH_PAINT_WIDTH, rect.height)
+            sash_rect = wx.Rect(
+                rect.x, rect.y + (rect.height - height) // 2, rect.width, height
+            )
+        colour = (
+            wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT)
+            if self.hovered or self.grabbed
+            else wx.SystemSettings.GetColour(wx.SYS_COLOUR_3DLIGHT)
+        )
+        dc.SetBrush(wx.Brush(colour))
+        dc.DrawRectangle(sash_rect)
 
     def _on_motion(self, event: wx.MouseEvent) -> None:
         if not self.grabbed:

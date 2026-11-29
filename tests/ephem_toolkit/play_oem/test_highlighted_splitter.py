@@ -62,6 +62,59 @@ def test_sash_rect_follows_split_orientation(splitter_frame) -> None:
     assert rect.width == horizontal.GetClientSize().width
 
 
+@pytest.mark.parametrize("mode", [wx.SPLIT_VERTICAL, wx.SPLIT_HORIZONTAL])
+@pytest.mark.parametrize(
+    ("active", "system_colour"),
+    [
+        (False, wx.SYS_COLOUR_3DLIGHT),
+        (True, wx.SYS_COLOUR_HIGHLIGHT),
+    ],
+)
+def test_paint_draws_narrow_sash_in_expected_colour(
+    splitter_frame,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: int,
+    active: bool,
+    system_colour: int,
+) -> None:
+    frame, _app = splitter_frame
+    splitter = make_split(frame, mode)
+    splitter.hovered = active
+
+    class RecordingDC:
+        def __init__(self) -> None:
+            self.brush: wx.Brush | None = None
+            self.drawn: list[tuple[wx.Rect, wx.Colour]] = []
+
+        def SetPen(self, _pen: wx.Pen) -> None:
+            pass
+
+        def SetBrush(self, brush: wx.Brush) -> None:
+            self.brush = brush
+
+        def DrawRectangle(self, rect: wx.Rect) -> None:
+            assert self.brush is not None
+            self.drawn.append((rect, self.brush.GetColour()))
+
+    dc = RecordingDC()
+    monkeypatch.setattr(wx, "PaintDC", lambda _window: dc)
+    splitter._on_paint(SimpleNamespace(Skip=lambda: None))
+
+    native_rect = splitter.sash_rect()
+    painted_rect, painted_colour = dc.drawn[-1]
+    if mode == wx.SPLIT_VERTICAL:
+        assert painted_rect.width == min(3, native_rect.width)
+        assert painted_rect.x == native_rect.x + (
+            native_rect.width - painted_rect.width
+        ) // 2
+    else:
+        assert painted_rect.height == min(3, native_rect.height)
+        assert painted_rect.y == native_rect.y + (
+            native_rect.height - painted_rect.height
+        ) // 2
+    assert painted_colour == wx.SystemSettings.GetColour(system_colour)
+
+
 def test_unsplit_splitter_has_no_sash(splitter_frame) -> None:
     frame, _app = splitter_frame
     splitter = HighlightedSplitterWindow(frame)
