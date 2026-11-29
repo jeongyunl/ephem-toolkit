@@ -1518,6 +1518,53 @@ def test_dragging_data_view_sash_resizes_panel_above_and_keeps_panels_below(
     assert result._data_view_panel_heights[panels[0]] == workspace.MIN_DATA_VIEW_PANEL_HEIGHT
 
 
+def test_nested_splitter_minimum_allows_middle_panel_to_shrink_after_growth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, _seeks, _frame = make_workspace(monkeypatch)
+    panels = [
+        FakeGraphPanel(result.main_stack, name)
+        for name in ("speed", "elevation", "track")
+    ]
+    for panel in panels:
+        result.add_data_view_panel(panel, "middle")
+    root = result._stack_roots["middle"]
+    nested = root.GetWindow1()
+
+    class SashEvent(FakeEvent):
+        def __init__(self, position: int) -> None:
+            super().__init__()
+            # wx clamps the proposed sash position to the first pane's minimum
+            # before delivering EVT_SPLITTER_SASH_POS_CHANGING.
+            self.position = max(position, nested.GetMinSize().height)
+
+        def GetSashPosition(self) -> int:
+            return self.position
+
+        def Veto(self) -> None:
+            pass
+
+    original = result._data_view_panel_heights[panels[1]]
+    result._on_data_view_sash_changing(
+        "middle", root, SashEvent(root.GetSashPosition() + 100)
+    )
+    assert result._data_view_panel_heights[panels[1]] == original + 100
+    result._on_data_view_sash_changing(
+        "middle", root, SashEvent(root.GetSashPosition() - 150)
+    )
+    assert result._data_view_panel_heights[panels[1]] == original - 50
+    assert result._data_view_panel_heights[panels[0]] == original
+    assert result._data_view_panel_heights[panels[2]] == original
+    assert nested.GetMinSize().height == workspace.SASH_DRAG_MIN_PANE
+    assert root.GetMinSize().height == 3 * original - 50 + 2 * root.GetSashSize()
+    result._on_data_view_sash_changing(
+        "middle", root, SashEvent(root.GetSashPosition() - 1000)
+    )
+    assert result._data_view_panel_heights[panels[1]] == workspace.MIN_DATA_VIEW_PANEL_HEIGHT
+    assert result._data_view_panel_heights[panels[0]] == original
+    assert result._data_view_panel_heights[panels[2]] == original
+
+
 def test_bottom_handle_grows_bottom_panel_and_scroll_extends_past_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1689,6 +1736,10 @@ def test_many_data_view_panels_keep_horizontal_sashes_and_minimum_sizes(
     assert all(
         splitter.GetMinimumPaneSize() == workspace.SASH_DRAG_MIN_PANE
         for splitter in splitters
+    )
+    assert all(
+        splitter.GetMinSize().height == workspace.SASH_DRAG_MIN_PANE
+        for splitter in splitters[:-1]
     )
     assert all(splitter.split_orientations == ["horizontal"] for splitter in splitters)
     assert result._data_view_panels["right"] == []

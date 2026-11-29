@@ -20,7 +20,6 @@ from .constants import (
 )
 from ..widgets.tooltips import set_tooltip
 
-
 class _DataViewStackState(Protocol):
     """Workspace-owned data-view panes and stack bookkeeping used by this mixin."""
 
@@ -516,9 +515,8 @@ class DataViewStackMixin:
         def minimum_height(window: wx.Window) -> int:
             if not isinstance(window, wx.SplitterWindow):
                 return self._stack_subtree_height(window)
-            # wx clamps a sash to the minimum size of the panes on both sides, so
-            # panels inside a splitter advertise only a small floor. The real
-            # panel floor is enforced through _data_view_panel_heights.
+            # wx clamps sash positions against child minima before sending the
+            # changing event. Nested splitters need the same small floor as panels.
             first_pane, second_pane = window.GetWindow1(), window.GetWindow2()
             for child in (first_pane, second_pane):
                 if not isinstance(child, wx.SplitterWindow):
@@ -531,16 +529,14 @@ class DataViewStackMixin:
                 + minimum_height(second_pane)
             )
             window.SetMinimumPaneSize(SASH_DRAG_MIN_PANE)
-            window.SetMinSize((DATA_VIEW_PANEL_MIN_SIZE[0], height))
+            window.SetMinSize((DATA_VIEW_PANEL_MIN_SIZE[0], SASH_DRAG_MIN_PANE))
             return height
 
         root = self._stack_roots[stack]
         if root is not None:
-            if not isinstance(root, wx.SplitterWindow):
-                root.SetMinSize(
-                    wx.Size(DATA_VIEW_PANEL_MIN_SIZE[0], self._stack_subtree_height(root))
-                )
-            minimum_height(root)
+            height = minimum_height(root)
+            # The root alone reserves the full requested height in the scroller.
+            root.SetMinSize(wx.Size(DATA_VIEW_PANEL_MIN_SIZE[0], height))
 
         window = self._stack_windows[stack]
         sizer = self._stack_sizers[stack]
