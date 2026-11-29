@@ -21,6 +21,16 @@ LEGEND_CANVAS_PADDING_PX: int = 2
 """Physical-pixel inset around a rendered floating legend."""
 
 
+def _system_window_border_width_dip(window: wx.Window) -> int:
+    border_width_px = max(
+        wx.SystemSettings.GetMetric(wx.SYS_BORDER_X, window),
+        wx.SystemSettings.GetMetric(wx.SYS_BORDER_Y, window),
+    )
+    if border_width_px <= 0:
+        return 1
+    return max(1, math.ceil(window.ToDIP(border_width_px)))
+
+
 class FloatingMatplotlibLegend(FloatingPanel):
     """Floating legend panel with renderer-measured, DPI-aware canvas sizing."""
 
@@ -54,6 +64,7 @@ class FloatingMatplotlibLegend(FloatingPanel):
             self.GetContentWindow(),
             self.figure,
             minimum_canvas_size=(1, 1),
+            canvas_inset_dip=_system_window_border_width_dip(parent),
         )
         self.canvas = self.plot_panel.canvas
         content_sizer = wx.BoxSizer(wx.VERTICAL)
@@ -79,7 +90,7 @@ class FloatingMatplotlibLegend(FloatingPanel):
         dpi_scale = float(self.canvas.GetDPIScaleFactor())
         if not math.isfinite(dpi_scale) or dpi_scale <= 0.0:
             raise ValueError("canvas DPI scale factor must be finite and positive")
-        self.canvas.SetMinSize(
+        self.plot_panel.SetCanvasMinSize(
             wx.Size(
                 math.ceil(width_px / dpi_scale),
                 math.ceil(height_px / dpi_scale),

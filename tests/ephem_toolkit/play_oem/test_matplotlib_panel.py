@@ -119,6 +119,33 @@ def test_panel_owns_canvas_without_toolbar(wx_app: Any) -> None:
     frame.Destroy()
 
 
+def test_panel_applies_custom_canvas_inset(wx_app: Any) -> None:
+    frame = wx.Frame(None, size=(640, 480))
+    panel = MatplotlibWxAggPanel(
+        frame,
+        Figure(figsize=(4.0, 3.0), dpi=100),
+        minimum_canvas_size=(1, 1),
+        canvas_inset_dip=2,
+    )
+    frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
+    frame.GetSizer().Add(panel, 1, wx.EXPAND)
+    frame.Show()
+    wx_app.Yield()
+
+    panel._fit_canvas()
+    inset = panel._canvas_host.FromDIP(2)
+    host_size = panel._canvas_host.GetClientSize()
+    canvas_size = panel.canvas.GetSize()
+
+    assert canvas_size.width == host_size.width - 2 * inset
+    assert canvas_size.height == host_size.height - 2 * inset
+    assert (
+        panel.GetMinSize().width
+        == panel.canvas.GetMinSize().width + 2 * inset
+    )
+    frame.Destroy()
+
+
 def test_panel_canvas_remains_aspect_fitted_when_resized(wx_app: Any) -> None:
     frame = wx.Frame(None, size=(1000, 700))
     panel = MatplotlibWxAggPanel(

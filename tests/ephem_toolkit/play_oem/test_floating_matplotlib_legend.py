@@ -10,6 +10,9 @@ import wx
 from matplotlib.lines import Line2D
 
 from ephem_toolkit.play_oem.widgets import FloatingMatplotlibLegend, PanelCorner
+from ephem_toolkit.play_oem.widgets.floating_matplotlib_legend import (
+    _system_window_border_width_dip,
+)
 
 
 @pytest.fixture
@@ -31,6 +34,10 @@ def test_floating_matplotlib_legend_renders_and_sizes_to_entries(
         host,
         name="Ground Track legend",
         corner=PanelCorner.BOTTOM_RIGHT,
+    )
+    assert (
+        legend_panel.plot_panel.canvas_inset_dip
+        == _system_window_border_width_dip(host)
     )
     handles = [
         Line2D([], [], label="Ground track"),
@@ -68,6 +75,12 @@ def test_floating_matplotlib_legend_renders_and_sizes_to_entries(
         figure_height_px / scale,
         abs=1,
     )
+    legend_panel.Expand()
+    wx_app.Yield()
+    canvas_size = legend_panel.canvas.GetSize()
+    assert canvas_size.width >= minimum_size.width
+    assert canvas_size.height >= minimum_size.height
+
     assert legend_panel.GetName() == "Ground Track legend"
     handle_label = legend_panel.FindWindowByName(
         "Ground Track legend handle label"

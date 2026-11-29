@@ -30,11 +30,15 @@ class MatplotlibWxAggPanel(wx.Panel):
         *,
         preserve_aspect_ratio: bool = False,
         minimum_canvas_size: tuple[int, int] | None = None,
+        canvas_inset_dip: int = CANVAS_INSET_DIP,
     ) -> None:
         super().__init__(parent, wx.ID_ANY)
+        if canvas_inset_dip < 0:
+            raise ValueError("canvas_inset_dip must be non-negative")
         self.figure = figure
         self.toolbar: wx.Window | None = None
         self.preserve_aspect_ratio = preserve_aspect_ratio
+        self.canvas_inset_dip = canvas_inset_dip
         _configure_figure_layout(figure)
 
         scale_factor = float(self.GetDPIScaleFactor())
@@ -67,32 +71,31 @@ class MatplotlibWxAggPanel(wx.Panel):
         panel_sizer.Add(self._canvas_host, 1, wx.EXPAND)
         self.SetSizer(panel_sizer)
 
-        inset = self.FromDIP(CANVAS_INSET_DIP)
-        canvas_minimum = self.canvas.GetMinSize()
-        self._canvas_host.SetMinSize(
-            wx.Size(
-                canvas_minimum.width + inset * 2,
-                canvas_minimum.height + inset * 2,
-            )
-        )
-        self.SetMinSize(
-            wx.Size(
-                canvas_minimum.width + inset * 2,
-                canvas_minimum.height + inset * 2,
-            )
-        )
+        self.SetCanvasMinSize(self.canvas.GetMinSize())
         self._canvas_host.Bind(wx.EVT_SIZE, self._on_canvas_host_size)
         self.Bind(wx.EVT_MOUSEWHEEL, self._on_mousewheel)
 
     @property
     def preferred_size(self) -> wx.Size:
         """Return the preferred figure size plus inset."""
-        inset = self.FromDIP(CANVAS_INSET_DIP)
+        inset = self.FromDIP(self.canvas_inset_dip)
         preferred = self.FromDIP(self.preferred_canvas_size)
         return wx.Size(
             preferred.width + inset * 2,
             preferred.height + inset * 2,
         )
+
+    def SetCanvasMinSize(self, size: wx.Size) -> None:
+        """Set the canvas minimum and propagate it to the containing panels."""
+        _validate_canvas_size((size.width, size.height))
+        self.canvas.SetMinSize(size)
+        inset = self.FromDIP(self.canvas_inset_dip)
+        panel_minimum = wx.Size(
+            size.width + inset * 2,
+            size.height + inset * 2,
+        )
+        self._canvas_host.SetMinSize(panel_minimum)
+        self.SetMinSize(panel_minimum)
 
     def _on_mousewheel(self, event: wx.MouseEvent) -> None:
         event.Skip()
@@ -104,7 +107,7 @@ class MatplotlibWxAggPanel(wx.Panel):
 
     def _fit_canvas(self) -> None:
         host_size = self._canvas_host.GetClientSize()
-        inset = self._canvas_host.FromDIP(CANVAS_INSET_DIP)
+        inset = self._canvas_host.FromDIP(self.canvas_inset_dip)
         bounds = _fit_canvas_bounds(
             host_size.width,
             host_size.height,
