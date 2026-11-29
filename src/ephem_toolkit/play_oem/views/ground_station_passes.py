@@ -781,8 +781,7 @@ class GroundStationPassesView(RangeLifecycleSupport, StoreStationViewSupport):
 
     def _draw_sky_plot(self) -> None:
         axes = self._axes
-        figure = self._figure
-        if axes is None or figure is None:
+        if axes is None or self._figure is None:
             return
         axes.set_theta_zero_location("N")
         axes.set_theta_direction(-1)
@@ -945,7 +944,6 @@ class GroundStationPassesView(RangeLifecycleSupport, StoreStationViewSupport):
         legend = axes.get_legend()
         if legend is not None:
             legend.remove()
-        bottom_margin = 0.08
         if axes.get_legend_handles_labels()[0]:
             legend = axes.legend(
                 loc="upper center",
@@ -954,14 +952,7 @@ class GroundStationPassesView(RangeLifecycleSupport, StoreStationViewSupport):
                 fontsize="small",
             )
             legend.set_in_layout(False)
-            bottom_margin = 0.28
         style_axes(axes)
-        figure.subplots_adjust(
-            left=0.08,
-            right=0.92,
-            bottom=bottom_margin,
-            top=0.92,
-        )
         self._update_playback_marker()
 
     def _update_playback_marker(self) -> None:

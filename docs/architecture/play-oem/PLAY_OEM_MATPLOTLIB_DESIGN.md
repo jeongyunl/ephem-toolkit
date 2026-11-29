@@ -170,8 +170,10 @@ style_axes(*axes: Axes) -> None
 
 `create_figure` uses Matplotlib's configured figure DPI unless a caller
 explicitly overrides it, and applies the shared constrained-layout defaults,
-including the documented spacing. Callers still choose figure dimensions and
-construct their view-specific axes, projections, labels, and artists.
+including the documented spacing, for standalone figures. When embedded,
+`MatplotlibWxAggPanel` disables the figure layout engine and takes over subplot
+margins and spacing. Callers still choose figure dimensions and construct their
+view-specific axes, projections, labels, and artists.
 `style_axes` applies shared typography and major-grid defaults to one or more
 axes; it does not change labels, limits, data colors, or specialized aspect
 rules. `style_legend` and `create_figure_legend` apply shared legend typography
@@ -188,10 +190,9 @@ Changing the display time zone invalidates and recreates the formatter only.
 
 Store-backed orbit time-series views use
 `constrained_layout=False` because they have fixed stacked-axis topology.
-`configure_figure_layout(figure)` is called once after those axes exist, applying
-the same default-subplot fallback before panel realization. This removes
-per-redraw constrained-layout execution from these views while preserving a
-single fixed layout pass.
+When returned as standalone figures, `configure_figure_layout(figure)` applies
+the default-subplot fallback after those axes exist. Embedded figures defer
+their margins and spacing entirely to `MatplotlibWxAggPanel`.
 
 ### `MatplotlibWxAggPanel`
 
@@ -203,14 +204,25 @@ responsive text/marker scaling:
 - Inputs: parent and figure, with optional aspect, minimum-size, inset, and
   responsive-scaling settings.
 - Owns a toolbar-free `FigureCanvasWxAgg` and exposes its `figure` and `canvas`.
+- Disables any figure layout engine and sets all subplot margins and inter-axes
+  spacing before the first draw. Resize-time decoration fitting remains owned
+  by this panel.
 - Fits the canvas into a vertical panel with a configurable inset. It does not
   own view-specific controls, labels, status messages, or navigation toolbars.
 - Does not constrain the canvas aspect ratio by default; time-series plots
   expand to the available width and height. Set `preserve_aspect_ratio=True`
   for semantically constrained views such as 3D trajectories and polar plots.
-- `scale_axis_text_on_resize` and `scale_markers_on_resize` independently enable
-  proportional resizing of axis text and markers on compact canvases. Ground
-  Track enables both; scaling bottoms out at 0.6 of the original size.
+- `fit_axis_labels_on_resize` defaults to enabled and fits visible tick marks,
+  tick labels, and axis labels for single- and multi-axes figures. It starts
+  with a fixed 1-inch left gutter to align y-axes across embedded views and a
+  0.5% right margin, then expands margins only as needed to fit decorations on
+  all four canvas edges. The panel disables the figure layout engine before
+  applying its margins and inter-axes spacing. Disable fitting only for
+  figures with other custom layout management.
+- `scale_markers_on_resize` defaults to enabled and scales plotted markers and
+  tick marks on compact canvases. `scale_axis_text_on_resize` remains opt-in so
+  views keep their authored typography. Both settings can be overridden
+  independently, and scaling bottoms out at 0.6 of the original size.
 - Keeps a 320-DIP minimum width and a minimum height of 240 DIPs or 60% of the
   preferred figure height, whichever is greater. When aspect preservation is
   enabled, the minimum dimensions are paired to the figure aspect. Renderer
@@ -314,6 +326,11 @@ and apply `GetDPIScaleFactor()` at the conversion boundary.
   `wspace=0.04`, `hspace=0.08`.
 - Figures without a layout engine: use `tight_layout(pad=0.2)` only when the
   caller has not customized subplot parameters.
+- For embedded figures without an active layout engine,
+  `MatplotlibWxAggPanel` owns subplot margins and fits axis labels, ticks, and
+  axis legends to the canvas before the panel's first visible render and on
+  subsequent redraws. Views should not call `subplots_adjust` to reserve space
+  based on loading state or changing artists.
 - Ground Track legend: retain its compact renderer-measured 2-physical-pixel
   canvas inset and 1-DIP floating-panel border; this is intentionally not the
   standard plot-panel margin.

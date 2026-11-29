@@ -9,7 +9,6 @@ from typing import Any, cast
 from uuid import uuid4
 
 import wx
-from matplotlib import rcParams
 from matplotlib.axes import Axes
 from matplotlib.backend_bases import DrawEvent
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
@@ -32,42 +31,8 @@ def _canvas_figure(canvas: object) -> Figure:
     return cast(Figure, getattr(canvas, "figure"))
 
 
-def _minimize_figure_padding(figure: Figure) -> None:
-    """Keep specialized native plot canvases on their compact legacy spacing."""
-    layout_engine = figure.get_layout_engine()
-    if layout_engine is not None:
-        layout_engine.set(
-            w_pad=0.01,
-            h_pad=0.01,
-            wspace=0.01,
-            hspace=0.01,
-        )
-        return
-
-    subplot_params = figure.subplotpars
-    default_params = (
-        rcParams["figure.subplot.left"],
-        rcParams["figure.subplot.right"],
-        rcParams["figure.subplot.bottom"],
-        rcParams["figure.subplot.top"],
-        rcParams["figure.subplot.wspace"],
-        rcParams["figure.subplot.hspace"],
-    )
-    current_params = (
-        subplot_params.left,
-        subplot_params.right,
-        subplot_params.bottom,
-        subplot_params.top,
-        subplot_params.wspace,
-        subplot_params.hspace,
-    )
-    if current_params == default_params:
-        figure.tight_layout(pad=0.1)
-
-
 def _configure_matplotlib_canvas(canvas: FigureCanvasWxAgg) -> None:
-    """Apply shared spacing and minimum-size settings to an embedded plot."""
-    _minimize_figure_padding(_canvas_figure(canvas))
+    """Set the minimum size of a native Matplotlib canvas."""
     canvas.SetMinSize(DATA_VIEW_PANEL_MIN_SIZE)
 
 
@@ -200,7 +165,6 @@ class DataViewPanelHost(wx.Panel):
         self._canvas: FigureCanvasWxAgg | None = None
         self._native_content: wx.Window | None = None
         self._native_plot_panels: tuple[MatplotlibWxAggPanel, ...] = ()
-        self._uses_constrained_layout = False
         self.data_view_scroller = wx.ScrolledWindow(
             self,
             wx.ID_ANY,
@@ -321,10 +285,6 @@ class DataViewPanelHost(wx.Panel):
         self._redraw_throttle = _RedrawThrottle(self._is_visible, self._flush_redraw)
         self._cursor_blitter = _CursorBlitter(canvas)
         canvas.mpl_connect("draw_event", self._on_canvas_draw)
-        if _canvas_figure(canvas).get_layout_engine() is not None:
-            self._uses_constrained_layout = True
-            canvas.mpl_connect("draw_event", self._disable_constrained_layout)
-            canvas.Bind(wx.EVT_SIZE, self._on_canvas_size)
         self.data_view_scroller.FitInside()
         self.Layout()
 
@@ -510,17 +470,3 @@ class DataViewPanelHost(wx.Panel):
             self._on_show_callback()
         self.request_redraw()
 
-    def _disable_constrained_layout(self, event: DrawEvent) -> None:
-        if self._uses_constrained_layout:
-            # Matplotlib accepts None here to disable layout; its type stubs
-            # omit that documented sentinel value.
-            getattr(_canvas_figure(event.canvas), "set_layout_engine")(None)
-
-    def _on_canvas_size(self, event: wx.SizeEvent) -> None:
-        if (
-            self._uses_constrained_layout
-            and self._canvas is not None
-            and _canvas_figure(self._canvas).get_layout_engine() is None
-        ):
-            _canvas_figure(self._canvas).set_layout_engine("constrained")
-        event.Skip()

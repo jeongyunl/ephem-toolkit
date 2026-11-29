@@ -13,6 +13,11 @@ from matplotlib.figure import Figure
 from ephem_toolkit.play_oem.app.player_app_state import PlayerAppState
 from ephem_toolkit.play_oem.app.player_data_view_factory import PlayerViewFactoryMixin
 from ephem_toolkit.play_oem.ground_stations import GroundStation
+from ephem_toolkit.play_oem.oem_data_store import (
+    StationAccessView,
+    StoreQuery,
+    TimeCoverage,
+)
 from ephem_toolkit.play_oem.station_access import LookAngleProfile, StationAccess
 from ephem_toolkit.play_oem.station_analysis import (
     StationAnalysisContext,
@@ -74,6 +79,7 @@ def test_station_access_binding_deduplicates_same_context_and_range() -> None:
         ],
         TimeUnit.MINUTES,
     )
+    context.station_access(station, wait=True)
     binding = StationAccessBinding()
 
     first = binding.prepare(
@@ -93,6 +99,48 @@ def test_station_access_binding_deduplicates_same_context_and_range() -> None:
     assert station.station_id in binding.queries
 
 
+def test_station_access_binding_retries_incomplete_query_for_same_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
+    context = make_store_context(
+        [0.0, 60.0, 120.0],
+        [
+            np.asarray([7_000_000.0, 0.0, 0.0, 0.0, 7_500.0, 0.0]),
+            np.asarray([0.0, 7_000_000.0, 0.0, -7_500.0, 0.0, 0.0]),
+            np.asarray([-7_000_000.0, 0.0, 0.0, 0.0, -7_500.0, 0.0]),
+        ],
+        TimeUnit.MINUTES,
+    )
+    pending = StoreQuery(
+        context.snapshot.epoch,
+        context.snapshot.revision,
+        context.snapshot.policy_revision,
+        StationAccessView(station, (), (), None),
+        TimeCoverage((0.0, 120.0), (), False),
+    )
+    complete = StoreQuery(
+        context.snapshot.epoch,
+        context.snapshot.revision,
+        context.snapshot.policy_revision,
+        StationAccessView(station, (), (), None),
+        TimeCoverage((0.0, 120.0), ((0.0, 120.0),), True),
+    )
+    queries = [pending, complete]
+    monkeypatch.setattr(
+        StoreViewContext,
+        "station_access",
+        lambda _context, _station: queries.pop(0),
+    )
+    binding = StationAccessBinding()
+
+    assert binding.prepare(context, stations=(station,), oem_loaded=True)
+    assert binding.queries[station.station_id] is pending
+    assert binding.prepare(context, stations=(station,), oem_loaded=True)
+    assert binding.queries[station.station_id] is complete
+    assert not binding.prepare(context, stations=(station,), oem_loaded=True)
+
+
 def test_profile_static_axis_configuration_is_reused() -> None:
     figure = Figure()
     axes = figure.add_subplot(111)
@@ -110,6 +158,10 @@ def test_profile_static_axis_configuration_is_reused() -> None:
     renderer._configure_profile_static_axis()
 
     assert axes.xaxis.get_major_formatter() is formatter
+    tick_label = formatter(0.0, 0)
+    assert tick_label.splitlines()[0].count("-") == 2
+    assert len(tick_label.splitlines()[1]) == 5
+    assert "UTC" not in tick_label
     assert axes.get_xlabel() == "UTC"
     assert axes.get_ylabel() == "Elevation (degrees)"
 

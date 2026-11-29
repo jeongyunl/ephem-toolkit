@@ -592,7 +592,9 @@ class StationAccessBinding:
             self._station_key(stations),
             extra_key,
         )
-        if preparation_key == self._preparation_key:
+        if preparation_key == self._preparation_key and all(
+            query.coverage.complete for query in self.queries.values()
+        ):
             return False
         self._preparation_key = preparation_key
         self.context = context

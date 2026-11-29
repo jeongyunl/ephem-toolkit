@@ -30,7 +30,6 @@ from ..ground_track import (
     _ecef_to_wgs84_geodetic,
     split_ground_track_runs,
 )
-from ..widgets.matplotlib_panel import MatplotlibWxAggPanel
 from ..matplotlib_helpers import create_figure
 from ..oem_data_store import GroundTrackGroups, LoadStatus, StoreQuery
 from ..time_range import ResolvedTimeRange
@@ -40,6 +39,7 @@ from ..widgets import (
     PanelCorner,
     PanelInteraction,
 )
+from ..widgets.matplotlib_panel import MatplotlibWxAggPanel
 from .compact_controls import compact_controls
 from .data_view_base import (
     RangeLifecycleSupport,
@@ -580,12 +580,14 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
                 wrap=True,
                 transform=axes.transAxes,
             )
-            self._figure.subplots_adjust(left=0.04, right=0.98, bottom=0.08, top=0.9)
+            if self._matplotlib_panel is not None:
+                self._matplotlib_panel.prepare_axis_labels()
             self._draw_legend([])
             return
 
         self._draw_store_overlay(previous_projection, previous_tracks)
-        self._figure.subplots_adjust(left=0.08, right=0.98, bottom=0.08, top=0.95)
+        if self._matplotlib_panel is not None:
+            self._matplotlib_panel.prepare_axis_labels()
         if current_time_s is not None:
             self.update(current_time_s)
 
@@ -596,8 +598,8 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         )
         axes.set_aspect("auto")
         axes.set_box_aspect(0.5)
-        axes.set_xlabel("Longitude (deg)")
-        axes.set_ylabel("Geodetic latitude (deg)")
+        axes.set_xlabel("Longitude (deg)", labelpad=8.0)
+        axes.set_ylabel("Geodetic latitude (deg)", labelpad=8.0)
         axes.grid(False)
 
         # Anchor meridians to geographic longitude so they move with the map

@@ -74,6 +74,7 @@ class PlayerStoreViewRefreshMixin:
         snapshot = store.snapshot()
         refresh_all = False
         affected: set[str] = set()
+        partial_refreshable: set[str] = set()
         while True:
             try:
                 notice_store, notice = self._store_notice_queue.get_nowait()
@@ -94,12 +95,21 @@ class PlayerStoreViewRefreshMixin:
                 if _tier_affects_display(
                     notice, snapshot, self._resolved_plot_range(), self.clock.t_now
                 ):
-                    affected.update(self._data_views_for_tier_notice(notice))
+                    notice_views = self._data_views_for_tier_notice(notice)
+                    affected.update(notice_views)
+                    if notice.tier == "station-access":
+                        partial_refreshable.update(notice_views)
 
         if refresh_all:
             self._queue_store_view_refresh()
-        elif affected:
-            self._queue_store_view_refresh(affected)
+        if partial_refreshable:
+            self._queue_store_view_refresh(
+                partial_refreshable,
+                allow_partial=True,
+            )
+        remaining_affected = affected.difference(partial_refreshable)
+        if remaining_affected:
+            self._queue_store_view_refresh(remaining_affected)
         if self._refresh_state.pending_store_view_ids:
             self._refresh_store_data_views()
 
@@ -128,9 +138,12 @@ class PlayerStoreViewRefreshMixin:
         return set()
 
     def _queue_store_view_refresh(
-        self: PlayerAppState, view_ids: set[str] | None = None
+        self: PlayerAppState,
+        view_ids: set[str] | None = None,
+        *,
+        allow_partial: bool = False,
     ) -> None:
-        if self._should_suppress_partial_store_view_refresh():
+        if self._should_suppress_partial_store_view_refresh() and not allow_partial:
             return
         if view_ids is None:
             candidates = self._open_panels
@@ -143,6 +156,8 @@ class PlayerStoreViewRefreshMixin:
         self._refresh_state.pending_store_view_ids.update(
             candidates
         )
+        if allow_partial:
+            self._refresh_state.partial_store_view_refresh_ids.update(candidates)
         self._refresh_state.forced_store_view_refresh_ids.update(candidates)
 
     def _should_suppress_partial_store_view_refresh(
@@ -155,9 +170,6 @@ class PlayerStoreViewRefreshMixin:
         )
 
     def _refresh_store_data_views(self: PlayerAppState) -> None:
-        if self._should_suppress_partial_store_view_refresh():
-            self._refresh_state.incremental_view_refresh_pending = True
-            return
         if self._should_defer_incremental_view_refresh():
             self._refresh_state.incremental_view_refresh_pending = True
             return
@@ -175,8 +187,19 @@ class PlayerStoreViewRefreshMixin:
             if snapshot_changed:
                 context = context.refresh()
                 self._store_state.view_context = context
-        panel_ids = tuple(self._refresh_state.pending_store_view_ids)
-        self._refresh_state.pending_store_view_ids.clear()
+        if self._should_suppress_partial_store_view_refresh():
+            panel_ids = tuple(
+                self._refresh_state.pending_store_view_ids.intersection(
+                    self._refresh_state.partial_store_view_refresh_ids
+                )
+            )
+            if not panel_ids:
+                self._refresh_state.incremental_view_refresh_pending = True
+                return
+        else:
+            panel_ids = tuple(self._refresh_state.pending_store_view_ids)
+        self._refresh_state.pending_store_view_ids.difference_update(panel_ids)
+        self._refresh_state.partial_store_view_refresh_ids.difference_update(panel_ids)
         for panel_id in panel_ids:
             opened = self._open_panels.get(panel_id)
             if opened is None:

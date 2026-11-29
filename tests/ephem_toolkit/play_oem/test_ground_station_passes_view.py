@@ -10,12 +10,11 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
+import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-import pytest
 
 from ephem_toolkit.play_oem.ground_stations import GroundStation
-from ephem_toolkit.play_oem import data_view_panel
 from ephem_toolkit.play_oem.oem_data_store import OemDataStore
 from ephem_toolkit.play_oem.station_access import (
     AccessInterval,
@@ -25,15 +24,15 @@ from ephem_toolkit.play_oem.station_access import (
 from ephem_toolkit.play_oem.station_analysis import StationAnalysisContext
 from ephem_toolkit.play_oem.time_range import ResolvedTimeRange
 from ephem_toolkit.play_oem.time_unit import TimeUnit
+from ephem_toolkit.play_oem.views import ground_station_passes as passes_view_module
 from ephem_toolkit.play_oem.views.data_view_base import StoreViewContext
 from ephem_toolkit.play_oem.views.ground_station_passes import (
-    GroundStationPassListView,
     GroundStationPassesView,
+    GroundStationPassListView,
     GroundStationSkyView,
     _can_fit_side_by_side,
     _utc_label,
 )
-from ephem_toolkit.play_oem.views import ground_station_passes as passes_view_module
 
 
 @pytest.fixture(scope="module")
@@ -619,7 +618,9 @@ def test_sky_plot_uses_clockwise_azimuth_and_cached_pass_profile() -> None:
     figure_bbox = cast(Any, figure).bbox
     assert axes_bounds.width >= figure_bbox.width * 0.4
     assert axes_bounds.height >= figure_bbox.height * 0.55
-    path = next(line for line in view._axes.lines if line.get_label() == "Selected pass")
+    path = next(
+        line for line in view._axes.lines if line.get_label() == "Selected pass"
+    )
     assert np.all(np.diff(path.get_xdata()) > 0.0)
     np.testing.assert_allclose(path.get_ydata(), [80.0, 70.0, 60.0, 70.0, 80.0])
     assert "Playhead within selected pass" in view._sky_summary_text
@@ -653,7 +654,9 @@ def test_sky_plot_empty_state_messages_keep_their_precedence_and_style(
         (), oem_loaded=False, limitation="Unsupported Earth-centered frame."
     )
     monkeypatch.setattr(no_station, "_selected_station", lambda: None)
-    assert message_for(no_station) == "Add or select a ground station to inspect passes."
+    assert message_for(no_station) == (
+        "Add or select a ground station to inspect passes."
+    )
 
     not_loaded, _cache = _make_view(
         (), oem_loaded=False, limitation="Unsupported Earth-centered frame."
@@ -672,21 +675,28 @@ def test_sky_plot_empty_state_messages_keep_their_precedence_and_style(
     assert message_for(unavailable) == "Selected pass sky path unavailable"
 
 
-def test_sky_plot_without_legend_uses_compact_bottom_margin(monkeypatch) -> None:
+def test_sky_plot_without_legend_leaves_subplot_layout_to_panel(monkeypatch) -> None:
     view, _cache = _make_view(())
     monkeypatch.setattr(view, "_selected_station", lambda: None)
     figure = Figure()
     view._figure = figure
     view._axes = figure.add_subplot(111, projection="polar")
+    subplot_bounds = (
+        figure.subplotpars.left,
+        figure.subplotpars.right,
+        figure.subplotpars.bottom,
+        figure.subplotpars.top,
+    )
 
     view._draw_sky_plot()
 
     assert view._axes.get_legend() is None
-    subplotpars = cast(Any, figure).subplotpars
-    assert subplotpars.left == 0.08
-    assert subplotpars.right == 0.92
-    assert subplotpars.bottom == 0.08
-    assert subplotpars.top == 0.92
+    assert (
+        figure.subplotpars.left,
+        figure.subplotpars.right,
+        figure.subplotpars.bottom,
+        figure.subplotpars.top,
+    ) == subplot_bounds
 
 
 def test_sky_plot_draws_at_minimum_size_without_layout_warning() -> None:
@@ -716,10 +726,15 @@ def test_sky_plot_draws_at_minimum_size_without_layout_warning() -> None:
     view._canvas = cast(Any, canvas)
     view._refresh_rows()
 
+    subplot_bounds = (
+        figure.subplotpars.left,
+        figure.subplotpars.right,
+        figure.subplotpars.bottom,
+        figure.subplotpars.top,
+    )
     with warnings.catch_warnings(record=True) as warnings_record:
         warnings.simplefilter("always")
         view._draw_sky_plot()
-        data_view_panel._minimize_figure_padding(figure)
         canvas.draw()
 
     assert not any(
@@ -727,11 +742,12 @@ def test_sky_plot_draws_at_minimum_size_without_layout_warning() -> None:
         and "Tight layout not applied" in str(warning.message)
         for warning in warnings_record
     )
-    subplotpars = cast(Any, figure).subplotpars
-    assert subplotpars.left == 0.08
-    assert subplotpars.right == 0.92
-    assert subplotpars.bottom == 0.28
-    assert subplotpars.top == 0.92
+    assert (
+        figure.subplotpars.left,
+        figure.subplotpars.right,
+        figure.subplotpars.bottom,
+        figure.subplotpars.top,
+    ) == subplot_bounds
     assert np.any(np.asarray(canvas.buffer_rgba())[:, :, :3] != 255)
     assert view._axes.lines
     view.close()
@@ -769,7 +785,9 @@ def test_sky_plot_breaks_at_invalid_angles_and_places_zenith_at_center() -> None
         if line.get_label() in ("Selected pass", "_nolegend_")
     ]
     assert len(paths) == 2
-    peak = next(line for line in view._axes.lines if line.get_label() == "Peak elevation")
+    peak = next(
+        line for line in view._axes.lines if line.get_label() == "Peak elevation"
+    )
     assert peak.get_ydata()[0] == 0.0
 
 

@@ -58,7 +58,8 @@ class OrbitTimeSeriesView(
     ) -> Figure | wx.Window:
         self._figure = figure
         axes = tuple(figure.axes)
-        configure_figure_layout(figure)
+        if self._parent is None:
+            configure_figure_layout(figure)
         self._configure_time_series_axes(
             axes,
             start_time_s=start_time_s,

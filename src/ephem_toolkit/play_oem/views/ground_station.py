@@ -46,6 +46,17 @@ ANALYSIS_PANEL_MODES = frozenset(
 )
 
 
+def _format_profile_tick(time_s: float, display_time_zone: str) -> str:
+    """Keep station-profile time ticks readable without dropping the date."""
+    timestamp = format_tt(
+        time_s,
+        display_time_zone,
+        fractional_second_places=0,
+    )
+    date, time_and_zone = timestamp.split("T", maxsplit=1)
+    return f"{date}\n{time_and_zone[:5]}"
+
+
 class GroundStationPanelRenderer(Protocol):
     """Lifecycle contract for one unified Ground Station panel mode."""
 
@@ -372,10 +383,10 @@ class GroundStationProfileRendererBase(
         self._axes.set_xlabel("UTC")
         self._axes.xaxis.set_major_formatter(
             FuncFormatter(
-                lambda value, _position: format_tt(
-                    self._cursor.t_start + value * self._time_unit.get_divisor_s(),
+                lambda value, _position: _format_profile_tick(
+                    self._cursor.t_start
+                    + value * self._time_unit.get_divisor_s(),
                     self._display_time_zone,
-                    fractional_second_places=0,
                 )
             )
         )

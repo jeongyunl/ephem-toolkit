@@ -2743,6 +2743,77 @@ def test_partial_initial_range_refresh_excludes_all_data_views(
     player.close()
 
 
+def test_station_access_notices_refresh_profiles_during_partial_loading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    player, _data_views, _canvases, _frames = make_app(monkeypatch)
+    plot = time_range.ResolvedTimeRange(100.0, 200.0)
+    station_updates = []
+    series_updates = []
+    player._resolved_plot_range = lambda: plot
+    player._load_state.initial_range_ready = True
+    player._load_state.coverage_complete = False
+    player._open_panels["station"] = SimpleNamespace(
+        panel_id="station",
+        data_view_name="elevation-profile",
+        stack="middle",
+        requires_store_rebuild=False,
+        range_initialized=True,
+        applied_range=plot,
+        applied_coverage=(100.0, 200.0),
+        data_view=SimpleNamespace(
+            update_from_store=station_updates.append,
+            update=lambda _time_s: None,
+        ),
+        panel=object(),
+    )
+    player._open_panels["series"] = SimpleNamespace(
+        panel_id="series",
+        data_view_name="speed-altitude",
+        stack="middle",
+        requires_store_rebuild=False,
+        range_initialized=True,
+        applied_range=plot,
+        applied_coverage=(100.0, 200.0),
+        data_view=SimpleNamespace(
+            update_from_store=series_updates.append,
+            update=lambda _time_s: None,
+        ),
+        panel=object(),
+    )
+    player._queue_time_range_redraw = lambda *_args, **_kwargs: None
+    store = player._store_state.active
+    assert store is not None
+    player._store_notice_queue.put(
+        (
+            store,
+            TierNotice(
+                store.snapshot().epoch,
+                "station-access",
+                None,
+                "station",
+                0,
+                1,
+                (110.0, 120.0),
+            ),
+        )
+    )
+
+    player._drain_store_notices()
+
+    assert len(station_updates) == 1
+    assert series_updates == []
+    assert player._refresh_state.pending_store_view_ids == set()
+    assert player._refresh_state.partial_store_view_refresh_ids == set()
+
+    player._load_state.coverage_complete = True
+    player._queue_store_view_refresh()
+    player._refresh_store_data_views()
+    assert len(series_updates) == 1
+    player._open_panels.clear()
+    player.close()
+
+
 def test_loading_completion_does_not_queue_store_data_views(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

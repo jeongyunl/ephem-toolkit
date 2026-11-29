@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import wx
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from ephem_toolkit.play_oem.widgets.matplotlib_panel import (
+    PANEL_LEFT_GUTTER_INCHES,
+    PANEL_SUBPLOT_BOTTOM,
+    PANEL_SUBPLOT_HSPACE,
+    PANEL_SUBPLOT_RIGHT,
+    PANEL_SUBPLOT_TOP,
+    PANEL_SUBPLOT_WSPACE,
     MatplotlibWxAggPanel,
     _fit_canvas_bounds,
+    _left_subplot_boundary,
     _minimum_canvas_size,
 )
 
@@ -108,6 +117,8 @@ def test_fit_canvas_bounds_ignores_nonpositive_host_area() -> None:
 def test_panel_owns_canvas_without_toolbar(wx_app: Any) -> None:
     frame = wx.Frame(None)
     figure = Figure(figsize=(4.0, 3.0), dpi=100)
+    figure.add_subplot(111)
+    figure.subplots_adjust(left=0.2, right=0.8)
 
     panel = MatplotlibWxAggPanel(frame, figure)
 
@@ -115,15 +126,449 @@ def test_panel_owns_canvas_without_toolbar(wx_app: Any) -> None:
     assert panel.canvas.figure is figure
     assert panel.canvas.GetParent() is not None
     assert panel.toolbar is None
+    assert panel.fit_axis_labels_on_resize is True
+    assert panel.scale_markers_on_resize is True
+    assert figure.subplotpars.left == pytest.approx(
+        _left_subplot_boundary(figure)
+    )
+    assert figure.subplotpars.right == pytest.approx(PANEL_SUBPLOT_RIGHT)
     assert panel.GetMinSize().width >= 320
     frame.Destroy()
 
 
+def test_panel_takes_over_constrained_layout_and_subplot_spacing(
+    wx_app: Any,
+) -> None:
+    frame = wx.Frame(None)
+    figure = Figure(figsize=(4.0, 3.0), dpi=100, constrained_layout=True)
+    figure.subplots(2, 1)
+
+    MatplotlibWxAggPanel(frame, figure)
+
+    assert figure.get_layout_engine() is None
+    assert figure.subplotpars.left == pytest.approx(
+        _left_subplot_boundary(figure)
+    )
+    assert figure.subplotpars.right == pytest.approx(PANEL_SUBPLOT_RIGHT)
+    assert figure.subplotpars.bottom == pytest.approx(PANEL_SUBPLOT_BOTTOM)
+    assert figure.subplotpars.top == pytest.approx(PANEL_SUBPLOT_TOP)
+    assert figure.subplotpars.wspace == pytest.approx(PANEL_SUBPLOT_WSPACE)
+    assert figure.subplotpars.hspace == pytest.approx(PANEL_SUBPLOT_HSPACE)
+    frame.Destroy()
+
+
+def test_panel_redraws_synchronously_when_layout_changes() -> None:
+    calls: list[str] = []
+    fit_calls = 0
+
+    def fit_axis_labels(_renderer: Any) -> bool:
+        nonlocal fit_calls
+        fit_calls += 1
+        return fit_calls == 1
+
+    panel_state = SimpleNamespace(
+        _preparing_initial_layout=False,
+        fit_axis_labels_on_resize=True,
+        scale_axis_text_on_resize=False,
+        scale_markers_on_resize=False,
+        _sync_subplot_left_gutter=lambda: False,
+        _scale_axes_content=lambda: False,
+        _fit_axis_labels=fit_axis_labels,
+        prepare_initial_layout=lambda: calls.append("prepare"),
+        canvas=SimpleNamespace(draw_idle=lambda: calls.append("draw_idle")),
+    )
+    event = SimpleNamespace(renderer=object())
+
+    MatplotlibWxAggPanel._on_canvas_draw(
+        cast(Any, panel_state),
+        cast(Any, event),
+    )
+
+    assert calls == ["prepare"]
+
+    MatplotlibWxAggPanel._on_canvas_draw(
+        cast(Any, panel_state),
+        cast(Any, event),
+    )
+    assert calls == ["prepare"]
+
+
+@pytest.mark.parametrize(
+    ("scale_axis_text", "scale_markers"),
+    [(True, True), (True, False), (False, True), (False, False)],
+)
+def test_panel_optionally_scales_axis_text_and_markers_without_hiding_them(
+    scale_axis_text: bool,
+    scale_markers: bool,
+) -> None:
+    figure = Figure(figsize=(4.0, 3.0), dpi=100)
+    axes = figure.add_subplot(111)
+    axes.set_xlabel("Longitude (deg)", fontsize=12)
+    hidden_tick_label = axes.get_xticklabels()[0]
+    hidden_tick_label.set_visible(False)
+    visible_tick_label = axes.get_xticklabels()[1]
+    marker, = axes.plot([0, 1], [0, 1], marker="o", markersize=10)
+    panel_state = SimpleNamespace(
+        figure=figure,
+        _reference_figure_size=(4.0, 3.0),
+        _responsive_font_sizes={},
+        _responsive_marker_sizes={},
+        scale_axis_text_on_resize=scale_axis_text,
+        scale_markers_on_resize=scale_markers,
+    )
+    figure.set_size_inches(2.0, 1.5, forward=False)
+
+    assert MatplotlibWxAggPanel._scale_axes_content(cast(Any, panel_state)) is (
+        scale_axis_text or scale_markers
+    )
+    assert axes.xaxis.label.get_fontsize() == pytest.approx(
+        7.2 if scale_axis_text else 12.0
+    )
+    assert visible_tick_label.get_fontsize() == pytest.approx(
+        6.0 if scale_axis_text else 10.0
+    )
+    assert marker.get_markersize() == pytest.approx(
+        6.0 if scale_markers else 10.0
+    )
+    assert hidden_tick_label.get_visible() is False
+    assert visible_tick_label.get_visible() is True
+
+
+def test_panel_fits_axis_labels_and_ticks_inside_compact_canvas() -> None:
+    figure = Figure(figsize=(8.0, 2.0), dpi=100)
+    axes = figure.add_subplot(111)
+    axes.set_box_aspect(0.5)
+    axes.set_xlim(-180, 180)
+    axes.set_xticks(range(-180, 181, 60))
+    axes.set_xlabel("Longitude (deg)")
+    axes.set_ylabel("Geodetic latitude (deg)", labelpad=8.0)
+    figure.subplots_adjust(left=0.08, right=0.98, bottom=0.08, top=0.95)
+    canvas = FigureCanvasAgg(figure)
+    panel_state = SimpleNamespace(
+        figure=figure,
+        canvas=canvas,
+        _base_subplot_bounds=None,
+        _applied_subplot_bounds=None,
+        _x_axis_label_offset_points={},
+        _responsive_font_sizes={},
+        _responsive_marker_sizes={},
+        _reference_figure_size=(8.0, 2.0),
+        _preparing_initial_layout=False,
+        fit_axis_labels_on_resize=True,
+        scale_axis_text_on_resize=False,
+        scale_markers_on_resize=False,
+    )
+    def scale_axes_content() -> bool:
+        return MatplotlibWxAggPanel._scale_axes_content(cast(Any, panel_state))
+
+    def fit_axis_labels(renderer: Any) -> bool:
+        return MatplotlibWxAggPanel._fit_axis_labels(
+            cast(Any, panel_state), renderer
+        )
+
+    panel_state._scale_axes_content = scale_axes_content
+    panel_state._fit_axis_labels = fit_axis_labels
+    MatplotlibWxAggPanel.prepare_initial_layout(cast(Any, panel_state))
+
+    renderer = canvas.get_renderer()
+    decorations = [
+        axes.xaxis.label,
+        axes.yaxis.label,
+        *axes.get_xticklabels(),
+        *axes.get_yticklabels(),
+    ]
+    for tick in (*axes.xaxis.get_major_ticks(), *axes.yaxis.get_major_ticks()):
+        decorations.extend((tick.tick1line, tick.tick2line))
+    for decoration in decorations:
+        if decoration.get_visible():
+            bounds = decoration.get_window_extent(renderer)
+            assert bounds.x0 >= 0
+            assert bounds.y0 >= 0
+            assert bounds.x1 <= figure.bbox.width
+            assert bounds.y1 <= figure.bbox.height
+
+    x_tick_bottom = min(
+        line.get_window_extent(renderer).y0
+        for tick in (*axes.xaxis.get_major_ticks(), *axes.xaxis.get_minor_ticks())
+        for line in (tick.tick1line, tick.tick2line)
+        if line.get_visible()
+    )
+    x_label_bounds = axes.xaxis.label.get_window_extent(renderer)
+    assert x_tick_bottom - x_label_bounds.y1 >= renderer.points_to_pixels(8.0) - 1
+
+    y_tick_left = min(
+        label.get_window_extent(renderer).x0
+        for tick in (*axes.yaxis.get_major_ticks(), *axes.yaxis.get_minor_ticks())
+        for label in (tick.label1, tick.label2)
+        if label.get_visible() and label.get_text()
+    )
+    y_label_bounds = axes.yaxis.label.get_window_extent(renderer)
+    assert y_tick_left - y_label_bounds.x1 >= renderer.points_to_pixels(8.0) - 1
+
+    first_axes_bounds = axes.get_window_extent(renderer).bounds
+    first_label_size = axes.xaxis.label.get_fontsize()
+    axes.clear()
+    axes.set_box_aspect(0.5)
+    axes.set_xlim(-180, 180)
+    axes.set_xticks(range(-180, 181, 60))
+    axes.set_xticklabels(["120° E", "180°", "120° W", "60° W", "0°", "60° E", "120° E"])
+    axes.set_xlabel("Longitude (deg)")
+    axes.set_ylabel("Geodetic latitude (deg)", labelpad=8.0)
+    figure.subplots_adjust(left=0.08, right=0.98)
+    MatplotlibWxAggPanel.prepare_axis_labels(cast(Any, panel_state))
+    canvas.draw()
+
+    assert axes.xaxis.label.get_fontsize() == pytest.approx(first_label_size)
+    assert axes.get_window_extent(canvas.get_renderer()).bounds == pytest.approx(
+        first_axes_bounds
+    )
+    assert axes.xaxis.label.get_visible() is True
+    assert axes.xaxis.label.get_window_extent(canvas.get_renderer()).y0 >= 0
+
+
+def test_panel_fits_labels_and_ticks_for_multiple_axes() -> None:
+    figure = Figure(figsize=(8.0, 2.4), dpi=100)
+    speed_axes, altitude_axes = figure.subplots(2, 1, sharex=True)
+    speed_axes.set_ylabel("Speed (km/s)")
+    altitude_axes.set_ylabel("Altitude (km)")
+    altitude_axes.set_xlabel("Time (s)")
+    figure.subplots_adjust(left=0.08, right=0.98, bottom=0.08, top=0.95)
+    canvas = FigureCanvasAgg(figure)
+    panel_state = SimpleNamespace(
+        figure=figure,
+        canvas=canvas,
+        _base_subplot_bounds=None,
+        _applied_subplot_bounds=None,
+        _x_axis_label_offset_points={},
+        _responsive_font_sizes={},
+        _responsive_marker_sizes={},
+        _reference_figure_size=(8.0, 2.4),
+        _preparing_initial_layout=False,
+        fit_axis_labels_on_resize=True,
+        scale_axis_text_on_resize=False,
+        scale_markers_on_resize=False,
+    )
+    panel_state._scale_axes_content = lambda: MatplotlibWxAggPanel._scale_axes_content(
+        cast(Any, panel_state)
+    )
+    panel_state._fit_axis_labels = (
+        lambda renderer: MatplotlibWxAggPanel._fit_axis_labels(
+            cast(Any, panel_state), renderer
+        )
+    )
+
+    MatplotlibWxAggPanel.prepare_initial_layout(cast(Any, panel_state))
+
+    renderer = canvas.get_renderer()
+    decorations = []
+    for axes in figure.axes:
+        decorations.extend(
+            [
+                axes.xaxis.label,
+                axes.yaxis.label,
+                *axes.get_xticklabels(),
+                *axes.get_yticklabels(),
+            ]
+        )
+        for tick in (*axes.xaxis.get_major_ticks(), *axes.yaxis.get_major_ticks()):
+            decorations.extend((tick.tick1line, tick.tick2line))
+    for decoration in decorations:
+        if decoration.get_visible():
+            bounds = decoration.get_window_extent(renderer)
+            assert bounds.x0 >= 0
+            assert bounds.y0 >= 0
+            assert bounds.x1 <= figure.bbox.width
+            assert bounds.y1 <= figure.bbox.height
+
+
+def test_panel_ignores_out_of_view_ticks_when_fitting_width() -> None:
+    figure = Figure(figsize=(9.0, 5.0), dpi=100)
+    axes = figure.add_subplot(111)
+    axes.set_ylabel("Elevation (degrees)")
+    axes.set_xlabel("UTC")
+    axes.set_xticks(range(5))
+    axes.set_xticklabels(
+        [f"2026-07-07\n{hour:02}:00" for hour in range(6, 11)]
+    )
+    axes.set_xlim(0.2, 3.8)
+    figure.subplots_adjust(
+        left=PANEL_LEFT_GUTTER_INCHES / figure.get_figwidth(),
+        right=PANEL_SUBPLOT_RIGHT,
+    )
+    canvas = FigureCanvasAgg(figure)
+    panel_state = SimpleNamespace(
+        figure=figure,
+        canvas=canvas,
+        _base_subplot_bounds=None,
+        _applied_subplot_bounds=None,
+        _x_axis_label_offset_points={},
+        _responsive_font_sizes={},
+        _responsive_marker_sizes={},
+        _reference_figure_size=(9.0, 5.0),
+        _preparing_initial_layout=False,
+        fit_axis_labels_on_resize=True,
+        scale_axis_text_on_resize=False,
+        scale_markers_on_resize=False,
+    )
+    panel_state._scale_axes_content = lambda: MatplotlibWxAggPanel._scale_axes_content(
+        cast(Any, panel_state)
+    )
+    panel_state._fit_axis_labels = (
+        lambda renderer: MatplotlibWxAggPanel._fit_axis_labels(
+            cast(Any, panel_state), renderer
+        )
+    )
+
+    MatplotlibWxAggPanel.prepare_initial_layout(cast(Any, panel_state))
+
+    axes_width = axes.get_window_extent(canvas.get_renderer()).width
+    assert axes_width / figure.bbox.width > 0.86
+
+
+def test_panel_aligns_y_axes_across_different_tick_label_widths() -> None:
+    axes_left_positions = []
+    for ylabel, yticks, figsize in (
+        ("Speed (km/s)", (7.40, 7.425, 7.45), (8.0, 4.0)),
+        ("Altitude (km)", (830, 840, 850, 860), (9.0, 4.0)),
+    ):
+        figure = Figure(figsize=figsize, dpi=100)
+        axes = figure.add_subplot(111)
+        axes.set_ylabel(ylabel)
+        axes.set_yticks(yticks)
+        figure.subplots_adjust(
+            left=PANEL_LEFT_GUTTER_INCHES / figure.get_figwidth(),
+            right=PANEL_SUBPLOT_RIGHT,
+        )
+        canvas = FigureCanvasAgg(figure)
+        panel_state = SimpleNamespace(
+            figure=figure,
+            canvas=canvas,
+            _base_subplot_bounds=None,
+            _applied_subplot_bounds=None,
+            _x_axis_label_offset_points={},
+            _responsive_font_sizes={},
+            _responsive_marker_sizes={},
+            _reference_figure_size=tuple(figure.get_size_inches()),
+            _preparing_initial_layout=False,
+            fit_axis_labels_on_resize=True,
+            scale_axis_text_on_resize=False,
+            scale_markers_on_resize=False,
+        )
+        panel_state._scale_axes_content = (
+            lambda state=panel_state: MatplotlibWxAggPanel._scale_axes_content(
+                cast(Any, state)
+            )
+        )
+        panel_state._fit_axis_labels = (
+            lambda renderer, state=panel_state: MatplotlibWxAggPanel._fit_axis_labels(
+                cast(Any, state), renderer
+            )
+        )
+
+        MatplotlibWxAggPanel.prepare_initial_layout(cast(Any, panel_state))
+        axes_left_positions.append(
+            axes.get_window_extent(canvas.get_renderer()).x0
+        )
+
+    assert axes_left_positions[0] == pytest.approx(axes_left_positions[1])
+    assert axes_left_positions[0] == pytest.approx(
+        PANEL_LEFT_GUTTER_INCHES * 100
+    )
+
+
+def test_panel_keeps_left_gutter_fixed_when_figure_width_changes() -> None:
+    figure = Figure(figsize=(8.0, 4.0), dpi=100)
+    figure.subplots_adjust(left=PANEL_LEFT_GUTTER_INCHES / 8.0)
+    panel_state = SimpleNamespace(
+        figure=figure,
+        _subplot_layout_figure_width=8.0,
+        _base_subplot_bounds=(1 / 8.0, 0.995, 0.02, 0.995),
+        _applied_subplot_bounds=(
+            figure.subplotpars.left,
+            figure.subplotpars.right,
+            figure.subplotpars.bottom,
+            figure.subplotpars.top,
+        ),
+    )
+    figure.set_size_inches(10.0, 4.0, forward=False)
+
+    changed = MatplotlibWxAggPanel._sync_subplot_left_gutter(
+        cast(Any, panel_state)
+    )
+
+    assert changed
+    assert figure.subplotpars.left * figure.get_figwidth() == pytest.approx(
+        PANEL_LEFT_GUTTER_INCHES
+    )
+
+
+def test_panel_fits_external_axis_legend_and_releases_its_space() -> None:
+    figure = Figure(figsize=(5.0, 4.5), dpi=100)
+    axes = figure.add_subplot(111)
+    for index in range(7):
+        axes.plot([0, 1], [index, index + 1], label=f"Pass {index}")
+    figure.subplots_adjust(left=0.08, right=0.98)
+    canvas = FigureCanvasAgg(figure)
+    panel_state = SimpleNamespace(
+        figure=figure,
+        canvas=canvas,
+        _base_subplot_bounds=None,
+        _applied_subplot_bounds=None,
+        _x_axis_label_offset_points={},
+        _responsive_font_sizes={},
+        _responsive_marker_sizes={},
+        _reference_figure_size=(5.0, 4.5),
+        _preparing_initial_layout=False,
+        fit_axis_labels_on_resize=True,
+        scale_axis_text_on_resize=False,
+        scale_markers_on_resize=False,
+    )
+    panel_state._scale_axes_content = lambda: MatplotlibWxAggPanel._scale_axes_content(
+        cast(Any, panel_state)
+    )
+    panel_state._fit_axis_labels = (
+        lambda renderer: MatplotlibWxAggPanel._fit_axis_labels(
+            cast(Any, panel_state), renderer
+        )
+    )
+
+    MatplotlibWxAggPanel.prepare_initial_layout(cast(Any, panel_state))
+    initial_bottom = figure.subplotpars.bottom
+    legend = axes.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.04),
+        ncol=1,
+    )
+    legend.set_in_layout(False)
+    MatplotlibWxAggPanel.prepare_initial_layout(cast(Any, panel_state))
+
+    renderer = canvas.get_renderer()
+    legend_bounds = legend.get_window_extent(renderer)
+    axes_bounds = axes.get_window_extent(renderer)
+    assert figure.subplotpars.bottom > initial_bottom
+    assert legend_bounds.y0 >= 0
+    assert legend_bounds.y1 <= figure.bbox.height
+    assert legend_bounds.y1 < axes_bounds.y0
+
+    legend.remove()
+    MatplotlibWxAggPanel.prepare_initial_layout(cast(Any, panel_state))
+    assert figure.subplotpars.bottom == pytest.approx(initial_bottom)
+
+
 def test_panel_applies_custom_canvas_inset(wx_app: Any) -> None:
     frame = wx.Frame(None, size=(640, 480))
+    figure = Figure(figsize=(4.0, 3.0), dpi=100)
+    axes = figure.add_subplot(111)
+    axes.set_xlim(-180, 180)
+    axes.set_xticks((-180, -90, 0, 90, 180))
+    axes.set_xticklabels(
+        ("180° W", "90° W", "0°", "90° E", "180° E")
+    )
+    axes.set_xlabel("Longitude (deg)")
+    axes.set_ylabel("Geodetic latitude (deg)")
     panel = MatplotlibWxAggPanel(
         frame,
-        Figure(figsize=(4.0, 3.0), dpi=100),
+        figure,
         minimum_canvas_size=(1, 1),
         canvas_inset_dip=2,
     )
@@ -131,6 +576,21 @@ def test_panel_applies_custom_canvas_inset(wx_app: Any) -> None:
     frame.GetSizer().Add(panel, 1, wx.EXPAND)
     frame.Show()
     wx_app.Yield()
+    panel.canvas.draw()
+    renderer = panel.canvas.get_renderer()
+    decorations = (
+        axes.xaxis.label,
+        axes.yaxis.label,
+        *axes.get_xticklabels(),
+        *axes.get_yticklabels(),
+    )
+    for decoration in decorations:
+        if decoration.get_visible() and decoration.get_text():
+            bounds = decoration.get_window_extent(renderer)
+            assert bounds.x0 >= 0
+            assert bounds.y0 >= 0
+            assert bounds.x1 <= figure.bbox.width
+            assert bounds.y1 <= figure.bbox.height
 
     panel._fit_canvas()
     inset = panel._canvas_host.FromDIP(2)
