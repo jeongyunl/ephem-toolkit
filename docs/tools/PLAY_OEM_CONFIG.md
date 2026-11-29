@@ -59,6 +59,9 @@ three_d_backend = "auto"
 data_views = ["overview"]
 time_zone = "UTC"
 
+[time_snapping]
+enabled = true
+
 [interpolation]
 use_oem_metadata = false
 method = "hermite"
@@ -80,7 +83,7 @@ leave it at `1` unless a later version of this guide says otherwise.
 separately from your user-edited defaults. You normally do not need to edit it.
 
 ```toml
-state_version = 10
+state_version = 11
 
 [window]
 width = 1400

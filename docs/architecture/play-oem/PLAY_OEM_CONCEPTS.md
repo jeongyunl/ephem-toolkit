@@ -63,19 +63,19 @@ which views are open.
    - Step buttons/keys: ±1 sample, ±1 minute, jump to start/end.
    - Seeking works while playing, paused, or reversed, and never changes speed or direction.
 2. Play/Pause button (also `Space`). Playback starts paused at the first OEM state and pauses at either timeline boundary.
-3. Direction-specific speed preset buttons control playback from `1x` up to `9000x`; repeated
-   clicks on a selected preset increase its speed by decades as described below.
+3. Direction-specific speed preset buttons control playback from `1x` up to `9000x`.
 4. **Reverse playback**: a direction control (button, and `R` key) plays the timeline
    backward at the selected speed (`-1x` … `-9000x`). Reversing mid-play is seamless
    (no jump in `t_now`). Reaching `t_start` while reversed pauses.
    Cursor state and views are identical whether a time was reached forward, backward, or by seeking.
    The shared controller above the time slider provides `<<<` / `<<` / `<` reverse speeds, a
-   dedicated 1x Reverse Play/Pause button, a separate 1x Forward Play/Pause button, and `>` / `>>`
+   Reverse Play/Pause button, a separate Forward Play/Pause button, and `>` / `>>`
    / `>>>` forward speeds for 10x, 100x, and 1000x. Each play button starts playback in its
-   direction at 1x when paused, pauses playback in that direction, or switches a running
-   playback to its direction at 1x. A speed button selects its direction and base speed; clicking
-   it again at exactly that speed advances by one decade up to 9000x, while clicking it at a
-   higher same-direction speed resets to its base speed.
+   direction at the current speed, pauses playback in that direction, or switches a running
+   playback to its direction without changing speed. A speed button selects its direction and
+   base speed. Repeated clicks on a selected 10x, 100x, or 1000x preset add that preset's speed
+   step while the current speed remains in its magnitude band, capped at 9000x. Selecting a
+   different band resets to that band's base speed; the 1x buttons always select exactly 1x.
 5. **Dashboard readout**: current epoch (UTC by default), elapsed time, signed speed/direction, position
    and velocity components, speed, and altitude when valid. Keep the default readout concise;
    expose less-used values in a details panel.

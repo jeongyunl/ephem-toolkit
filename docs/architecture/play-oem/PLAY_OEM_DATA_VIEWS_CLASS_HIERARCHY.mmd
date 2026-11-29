@@ -6,16 +6,9 @@ classDiagram
 
     class DataView {
         <<Protocol>>
-        +build(series, time_unit)
-        +update(t_s)
-        +set_time_range(bounds, coverage)
-        +close()
-    }
-
-    class StoreView {
-        <<Protocol>>
         +build_from_store(context)
         +update_from_store(context)
+        +update(t_s)
         +set_time_range(bounds, coverage)
         +close()
     }
@@ -26,9 +19,13 @@ classDiagram
         +TimeUnit time_unit
         +ResolvedTimeRange plot_range
         +coverage
+        +time_sampling
         +series(group)
+        +earth_fixed_positions()
         +ground_track()
         +station_access(station)
+        +station_metrics_at(station, t_s)
+        +footprints(t_s, minimum_elevation_deg)
         +state_at(t_s)
     }
 
@@ -38,10 +35,14 @@ classDiagram
         +close()
     }
 
+    class RangeLifecycleSupport {
+        +apply_range_lifecycle(bounds, coverage)
+        +consume_cursor_only_update()
+    }
+
     class TimeRangeSupport {
         +configure_time_range()
         +set_time_range()
-        +consume_cursor_only_update()
         +close_time_range()
     }
 
@@ -87,9 +88,10 @@ classDiagram
     class GroundTrackView
     class GroundStationAnalysisMixin
     class StoreStationViewSupport
+    class GroundStationPassesView
     class GroundStationView
     class GroundStationPanelRenderer
-    class GroundStationPassesView
+    class GroundStationProfileRendererBase
     class GroundStationPassListView
     class GroundStationSkyView
 
@@ -100,7 +102,11 @@ classDiagram
     class DataViewSpec
     class DataViewPreset
 
-    DataView <|.. StoreView : store extension
+    DataView <|.. OrbitTimeSeriesView
+    DataView <|.. GroundTrackView
+    DataView <|.. GroundStationView
+    DataView <|.. GroundStationPassesView
+    RangeLifecycleSupport <|-- TimeRangeSupport
     TimeRangeSupport <|-- StoreSeriesPlotView
     StoreSeriesPlotView <|-- StoreTimeSeriesView
     StoreTimeSeriesView <|-- OrbitTimeSeriesView
@@ -115,16 +121,28 @@ classDiagram
     OrbitTimeSeriesView <|-- GeocentricDistanceView
 
     StoreStationViewSupport <|-- GroundStationAnalysisMixin
+    StoreStationViewSupport <|-- GroundStationPassesView
+    RangeLifecycleSupport <|-- GroundStationPassesView
     GroundStationAnalysisMixin <|-- GroundStationView
     GroundStationView *-- GroundStationPanelRenderer : delegates presentation
-    StoreStationViewSupport <|-- GroundStationPassesView
-    DataViewSpecMixin <|-- GroundStationPassListView
+    GroundStationPanelRenderer <|.. GroundStationProfileRendererBase
+    GroundStationAnalysisMixin <|-- GroundStationProfileRendererBase
+    TimeSeriesWxPanelMixin <|-- GroundStationProfileRendererBase
+    StoreTimeSeriesView <|-- GroundStationProfileRendererBase
+    GroundStationProfileRendererBase <|-- ElevationProfileRenderer
+    GroundStationProfileRendererBase <|-- AzimuthProfileRenderer
+    GroundStationProfileRendererBase <|-- RangeProfileRenderer
+    GroundStationView *-- GroundStationProfileRendererBase : creates renderer
     GroundStationPassesView <|-- GroundStationPassListView
+    DataViewSpecMixin <|-- GroundStationPassListView
     DataViewSpecMixin <|-- GroundStationSkyView
     GroundStationPassesView <|-- GroundStationSkyView
 
+    RangeLifecycleSupport <|-- GroundTrackView
     DataViewSpecMixin <|-- GroundTrackView
+    RangeLifecycleSupport <|-- Trajectory3DView
     DataViewSpecMixin <|-- Trajectory3DView
+    RangeLifecycleSupport <|-- VTKTrajectory3DView
     DataViewSpecMixin <|-- VTKTrajectory3DView
 
     StoreViewContext --> StoreViewBinding : binding state

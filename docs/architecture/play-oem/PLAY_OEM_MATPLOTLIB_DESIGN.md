@@ -16,8 +16,7 @@ view-specific plot content or the separate CLI plotting tools.
 In scope:
 
 - Shared figure construction and axes styling helpers.
-- A composable wx panel that owns a Matplotlib figure canvas and optionally a
-  toolbar.
+- A composable wx panel that owns a toolbar-free Matplotlib figure canvas.
 - Common figure proportions, resize behavior, minimum canvas dimensions,
   padding, typography, and grid styling.
 - Migration of compatible Play-OEM figure and canvas call sites.
@@ -46,8 +45,8 @@ The shared design must fit three patterns:
    profile/status/access renderers; `ground_station_passes.py` owns Pass List
    and Sky panels. These build native wx panels
    containing controls, status text, and a `FigureCanvasWxAgg`.
-3. **Specialized Ground Track.** `ground_track.py` combines a custom pan
-   toolbar, a map canvas, and a floating legend. The map axes use a fixed 2:1
+3. **Specialized Ground Track.** `ground_track.py` combines custom map
+   navigation controls, a map canvas, and a floating legend. The map axes use a fixed 2:1
    box; the reusable floating legend widget sizes its figure from renderer
    bounds and converts physical pixels to wx logical pixels using the DPI
    scale.
@@ -194,22 +193,24 @@ the same default-subplot fallback before panel realization. This removes
 per-redraw constrained-layout execution from these views while preserving a
 single fixed layout pass.
 
-### `MatplotlibPanel`
+### `MatplotlibWxAggPanel`
 
 `src/ephem_toolkit/play_oem/widgets/matplotlib_panel.py` provides a
-`MatplotlibPanel(wx.Panel)` composite. Its normal constructor is small:
+`MatplotlibWxAggPanel(wx.Panel)` composite. Its constructor accepts a parent and
+figure, with optional aspect preservation, minimum canvas size, inset, and
+responsive text/marker scaling:
 
-- Inputs: parent, figure, and an optional toolbar factory that returns a wx
-  window.
-- Owns a `FigureCanvasWxAgg` and, when requested, the toolbar returned by the
-  factory.
-- Exposes typed `figure`, `canvas`, and `toolbar` attributes. Callers connect
-  Matplotlib events and draw through the actual backend canvas.
-- Provides a vertical layout with toolbar above canvas and the standard canvas
-  inset. It does not own view-specific controls, labels, or status messages.
+- Inputs: parent and figure, with optional aspect, minimum-size, inset, and
+  responsive-scaling settings.
+- Owns a toolbar-free `FigureCanvasWxAgg` and exposes its `figure` and `canvas`.
+- Fits the canvas into a vertical panel with a configurable inset. It does not
+  own view-specific controls, labels, status messages, or navigation toolbars.
 - Does not constrain the canvas aspect ratio by default; time-series plots
   expand to the available width and height. Set `preserve_aspect_ratio=True`
   for semantically constrained views such as 3D trajectories and polar plots.
+- `scale_axis_text_on_resize` and `scale_markers_on_resize` independently enable
+  proportional resizing of axis text and markers on compact canvases. Ground
+  Track enables both; scaling bottoms out at 0.6 of the original size.
 - Keeps a 320-DIP minimum width and a minimum height of 240 DIPs or 60% of the
   preferred figure height, whichever is greater. When aspect preservation is
   enabled, the minimum dimensions are paired to the figure aspect. Renderer
@@ -217,12 +218,12 @@ single fixed layout pass.
   minimum-size override is reserved for exceptional cases. The data-view panel's
   scroller remains responsible for content that exceeds its viewport.
 
-Data views keep returning `Figure`; wx-owned views keep returning wx windows.
-The wrapper is introduced at the embedding boundary, so view build and update
-contracts do not change. `DataViewPanelHost` retains its redraw throttling,
-cursor blitting, mouse-wheel routing, sizing, and visibility behavior while
-receiving a `MatplotlibPanel` and using its exposed canvas and toolbar. Native
-specialized canvases outside the wrapper retain their compact native spacing.
+Data views keep returning a `Figure` or a wx window. Standard time-series and
+Ground Track views embed the figure in `MatplotlibWxAggPanel`; the app panel host
+retains redraw throttling, cursor blitting, mouse-wheel routing, sizing, and
+visibility behavior. Specialized station panels can own their surrounding wx
+controls while using the same canvas wrapper. The wrapper does not add a
+Matplotlib navigation toolbar.
 
 ### `FloatingMatplotlibLegend`
 
@@ -251,26 +252,15 @@ style_axes(*axes)
 A wx-owned view embeds that figure without constructing its own backend canvas:
 
 ```python
-plot = MatplotlibPanel(parent, figure)
+plot = MatplotlibWxAggPanel(parent, figure)
 sizer.Add(plot, 1, wx.EXPAND)
 self._canvas = plot.canvas
 ```
 
-Graph-panel attachment supplies a toolbar factory only when it needs one:
-
-```python
-plot = MatplotlibPanel(
-    parent,
-    figure,
-    toolbar_factory=NavigationToolbar2WxAgg,
-)
-panel.set_matplotlib_content(plot)
-```
-
-This replaces repeated `FigureCanvasWxAgg` construction, toolbar realization,
-canvas sizer insertion, and shared layout setup. Direct backend construction
-should remain only inside the wrapper, Ground Track's specialized legend/map
-path where required, and backend-specific tests.
+This replaces repeated `FigureCanvasWxAgg` construction, canvas sizer
+insertion, and shared layout setup. Direct backend construction should remain
+inside the wrapper, Ground Track's specialized map/legend path where required,
+and backend-specific tests.
 
 ## Proposed visual standard
 
@@ -348,12 +338,12 @@ to the same figure.
 1. Standard data views use `create_figure` and `style_axes`; their axes count,
    grid topology, labels, projections, artists, and data behavior remain
    view-specific.
-2. The view-panel attachment boundary passes one `MatplotlibPanel` to
+2. The view-panel attachment boundary passes one `MatplotlibWxAggPanel` to
    `DataViewPanelHost`; redraw, blit, event, natural-height, and scroller behavior
    remain in the host.
-3. Wx-owned station views use `MatplotlibPanel` for canvas construction and
+3. Wx-owned station views use `MatplotlibWxAggPanel` for canvas construction and
    retain their own controls, callbacks, and parentage.
-4. Ground Track remains specialized: its map canvas/custom pan toolbar keep
+4. Ground Track remains specialized: its map canvas/custom navigation controls keep
    their dedicated path, while its floating legend uses
    `FloatingMatplotlibLegend`.
 5. Existing sample/artist helpers and their tested contracts remain in

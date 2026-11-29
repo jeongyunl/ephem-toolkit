@@ -154,7 +154,7 @@ presentation state.
 ### wx presentation
 
 `OrbitTimeSeriesView._present_figure()` records the Figure and axes, applies time-axis metadata,
-creates `MatplotlibPanel`, creates status/legend floating panels, registers click-to-seek, and
+creates `MatplotlibWxAggPanel`, creates status/legend floating panels, registers click-to-seek, and
 performs an initial cursor/status update. Without a wx parent it returns the Figure.
 
 ## Specialized implementations

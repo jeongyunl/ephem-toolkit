@@ -56,7 +56,7 @@ src/ephem_toolkit/play_oem/
     player_3d_data_view_factory.py
     player_panel_management.py
   workspace/
-    core.py features.py ground_stations.py graph_stack.py timeline.py
+    core.py features.py ground_stations.py data_view_stack.py timeline.py
   views/
     data_view_base.py data_view_registry.py
     orbit_time_series.py time_series_support.py plotting.py
@@ -77,10 +77,10 @@ been exercised in this environment. The repository ignores `poetry.lock`, so loc
 is not a committed exact dependency set; clean installs resolve from the optional-dependency
 constraints in `pyproject.toml`.
 
-The wxPython migration acceptance and its 105-test run are historical. The current complete
-`play-oem` suite was run on 2026-11-26 with Python 3.9: 805 passed and 15 skipped. This automated
-result does not replace manual GUI input checks; Linux and Windows GUI installation/rendering
-remain unverified in this environment.
+The wxPython migration acceptance and its 105-test run are historical. The latest complete
+`play-oem` suite result is recorded in the verification section below. Automated tests do not
+replace manual GUI input checks; Linux and Windows GUI installation/rendering remain unverified in
+this environment.
 
 `__main__.py` creates exactly one `wx.App`; `PlayerApp` owns its event-loop lifecycle, playback
 clock, timer and main workspace frame. The frame has a File menu with **Open File...**, a status
@@ -101,7 +101,7 @@ is still initialized, avoiding native wrapper destruction during interpreter tea
 ## 3. GUI toolkit decision
 
 **Decision: wxPython.** wxPython is the sole GUI framework for `play-oem`, using
-embedded Matplotlib figures (`WXAgg`, `FigureCanvasWxAgg`). Native widgets and toolbars share
+embedded Matplotlib figures (`WXAgg`, `FigureCanvasWxAgg`). Native widgets share
 one wx event loop with Matplotlib canvases. The GUI dependency is platform-dependent and tests
 that create a `wx.App` need a usable wx display environment.
 The Controls & Info pane, view-panel hosts, and any VTK widget are owned by one `wx.App`
@@ -159,21 +159,24 @@ Tests assert `state(t)` is identical when reached forward, backward, or by seek.
 ### 4.3 Views
 
 ```python
-class View(Protocol):
+class DataView(Protocol):
     name: str
-    def build(self, series: OrbitSeries, time_unit: TimeUnit, /) -> Figure | wx.Window: ...
+    def build_from_store(self, context: StoreViewContext, /) -> Figure | wx.Window: ...
+    def update_from_store(self, context: StoreViewContext, /) -> None: ...
     def update(self, t_s: float, /) -> None: ...
-    def set_time_range(self, bounds, coverage, /) -> None: ...
+    def set_time_range(self, bounds: ResolvedTimeRange | None,
+                       coverage: tuple[float, float], /) -> None: ...
     def close(self) -> None: ...
 ```
 
-- Views bind to a `StoreViewContext` containing a stable store snapshot, resolved plot range,
+- The normal GUI contract is store-backed: views bind to a `StoreViewContext` containing a stable
+  store snapshot, resolved plot range,
   coverage, and time unit. They request only the named series, Earth-fixed, Ground Track, station,
   or point-state data they use. Appends, range changes, and derived-tier notices refresh data;
   playback-time updates move cursors, markers, and current-state metrics.
-- View metadata and openers are registered declaratively with `ViewSpec` and
-  `ViewRegistry.register()`. `ViewSpec` supplies the canonical name, label, group, and opener.
-- Individual view classes inherit `ViewSpecMixin` and declare `name`, `label`, and `group`.
+- View metadata and openers are registered declaratively with `DataViewSpec` and
+  `DataViewRegistry.register()`. `DataViewSpec` supplies the canonical name, label, group, and opener.
+- Individual view classes inherit `DataViewSpecMixin` and declare `name`, `label`, and `group`.
   `view_spec(opener)` creates the corresponding
   registration descriptor, allowing concrete view classes to own their public metadata.
 - The store owns raw samples and lazily computed derived tiers. Views may create bounded display
@@ -188,8 +191,9 @@ class View(Protocol):
 - **WxAgg redraws**: most updates schedule a full canvas draw; the state-components view uses a
   guarded cursor-only blit when the plot range and axes are unchanged. Range/limit changes and
   unsafe blits fall back to a full draw. 3D backends apply their own display-update throttles.
-- 2D histories use min/max bucket decimation to at most 2,000 display points per segment;
-  Matplotlib 3D uses at most 500 points per segment and VTK uses the shared decimation helper.
+- Standard 2D histories use min/max bucket decimation to at most 2,000 display points per segment;
+  State Components uses at most 500. Both 3D backends use the shared decimator with a 500-point
+  per-segment display limit.
   Point-state lookup still uses full-resolution raw samples.
 - The registry includes orbit and diagnostic views, Ground Track, and the Ground Station panels.
   `overview` opens trajectory and speed/altitude; `state` opens state components; `motion` opens
@@ -232,8 +236,8 @@ The `state` group opens the state-components view.
 
 The state-components view uses a 3-by-2 Matplotlib layout: position X/Y/Z and velocity VX/VY/VZ,
 with frame and unit labels, one shared elapsed-time axis, and synchronized cursor lines. Each 2D view
-is a `FigureCanvasWxAgg` canvas in an embedded view-panel host. Clicks map through per-axes plot bounds to preserve
-synchronized seeking.
+is a `FigureCanvasWxAgg` canvas in an embedded view-panel host. Clicks map through per-axes plot
+bounds to preserve synchronized seeking.
 
 ```
 views/trajectory3d/
@@ -244,10 +248,11 @@ views/trajectory3d/
 ```
 
 ```python
-class Trajectory3DView(View, Protocol):
-    def build(self, series, time_unit) -> None: ...
-    def update(self, t_s: float) -> None: ...      # same contract as every View
-    def set_tail(self, seconds: float | None) -> None: ...
+class Trajectory3DView(RangeLifecycleSupport, DataViewSpecMixin):
+    def build_from_store(self, context: StoreViewContext) -> wx.Window: ...
+    def update_from_store(self, context: StoreViewContext) -> None: ...
+    def update(self, t_s: float) -> None: ...
+    def set_time_range(self, bounds, coverage) -> None: ...
     def close(self) -> None: ...
 ```
 
@@ -262,16 +267,16 @@ class Trajectory3DView(View, Protocol):
 Resolve the backend once when the first trajectory view is created and show the selected backend
 in the workspace frame title/status line. `auto` may fall back only for a recognized VTK
 installation or render-context unavailability; do not hide unrelated implementation errors with
-a broad exception handler. Both backends implement the same interface, so the toolbar, clock and
+a broad exception handler. Both backends implement the same data-view lifecycle, so the clock and
 `PlayerApp` never branch on backend.
 
 **Matplotlib/wx backend.** The initial overview draws the static orbit path, start/end markers,
-labeled axes and object/frame context in `build`; `update` moves the satellite marker from the shared
-cursor state. This backend does not currently draw an Earth model or a trajectory tail. The figure
-and navigation toolbar are hosted in a `DataViewPanelHost` within either data-view stack. Redraws are
+labeled axes and object/frame context in `build_from_store`; `update` moves the satellite marker
+from the shared cursor state. This backend does not currently draw an Earth model or a trajectory
+tail. The figure is hosted in a `DataViewPanelHost` within either data-view stack. Redraws are
 requested with `draw_idle()` and playback updates are throttled to at most 10 Hz.
 
-**VTK backend.** Scene built in `build`:
+**VTK backend.** Scene built in `build_from_store`:
 
 - Import `vtkOpenGLRenderWindow` from `vtkmodules.vtkRenderingOpenGL2` before creating the wx
   interactor so VTK registers its shared OpenGL render-window factory; importing
@@ -423,8 +428,9 @@ data-view stacks with per-panel view selector, actions, and close controls
 ### 4.5 `PlayerApp` and the frame loop
 
 `PlayerApp` behavior is split across controller, view-factory, playback-action, and panel-management
-mixins. Their shared `PlayerAppState` protocol lives in `app/state.py`; `_plots` is a tuple there
-because the controller stores the expanded data-view selection as an immutable tuple. The constructor
+mixins. Their shared `PlayerAppState` protocol lives in `app/player_app_state.py`; `_data_views` is
+a tuple there because the controller stores the expanded data-view selection as an immutable tuple.
+The constructor
 still accepts any `Sequence[str]` for the initial data-view selection.
 
 One `wx.Timer` (`wx.EVT_TIMER`) uses a millisecond interval approximating
@@ -481,8 +487,9 @@ bounded event queue can allow already in-flight batches to commit before the pau
 - App and CLI tests cover wx lifecycle, `--data-views`, config precedence, backend selection, and
   incremental replacement. Matplotlib-only tests can run headlessly; tests creating `wx.App`
   require a usable wx display environment.
-- Current complete package test check (2026-11-26): `.venv/bin/python -m pytest -q
-  tests/ephem_toolkit/play_oem` — 805 passed, 15 skipped.
+- Latest complete package test run on 2026-11-29:
+  `.venv/bin/python -m pytest -q tests/ephem_toolkit/play_oem` — 856 passed, 15 skipped,
+  24 warnings.
 - Manual visual/input checks and cross-platform GUI verification remain separate from this
   automated test result.
 

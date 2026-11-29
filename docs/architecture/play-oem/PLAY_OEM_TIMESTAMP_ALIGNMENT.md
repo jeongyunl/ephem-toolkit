@@ -136,11 +136,12 @@ time was 0.579 s and 0.551 s, respectively. Final series output again fell from 
 
 ## Validation record
 
-The recorded focused sampler and view run passed 96 tests, with 1 skipped. The recorded full
+Historical focused sampler and view tests passed 96 tests, with 1 skipped. An earlier full
 Play-OEM run reported 702 passed, 15 skipped, and 55 failures in playback scrubber, slider, and
-workspace tests. At the time, the environment could not provide wx with a working X display, and
-some test harnesses lacked widget methods. `compileall` passed for the changed source and test
-files.
+workspace tests; those failures reflected wx/display and test-harness limitations at the time.
+The latest run on 2026-11-29 used
+`.venv/bin/python -m pytest -q tests/ephem_toolkit/play_oem` and passed 856 tests, with 15 skipped
+and 24 warnings. This result supersedes the earlier failure count for the current test suite.
 
 These are recorded results for the bounded sampler and view integration. They do not establish
 that the Settings toggle's persistence and live behavior were covered by that test run.

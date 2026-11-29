@@ -12,7 +12,7 @@ flowchart LR
         EARTH[Earth-fixed positions]
         TRACK[Ground Track groups]
         ACCESS[Station access profiles]
-        METRICS[Current station metrics]
+        POINT[Earth-fixed point-state cache]
         FOOTPRINTS[Footprints]
     end
 
@@ -34,30 +34,31 @@ flowchart LR
     RAW --> SERIES
     RAW --> EARTH
     EARTH --> TRACK
-    RAW --> ACCESS
-    EARTH --> FOOTPRINTS
-    RAW --> METRICS
+    POINT --> ACCESS
+    POINT --> FOOTPRINTS
 
     STORE --> RAW
+    STORE --> POINT
     CONTEXT_NODE --> BINDING
     STORE --> CONTEXT_NODE
 
     CONTEXT_NODE -->|series/range| TIME
     CONTEXT_NODE -->|raw position/range| TRAJ
-    CONTEXT_NODE -->|earth-fixed/footprints| GT
-    CONTEXT_NODE -->|station access/metrics| STATION
+    CONTEXT_NODE -->|Earth-fixed path and point-state queries| GT
+    CONTEXT_NODE -->|station access and point metrics| STATION
     CONTEXT_NODE -->|selected interval/profile| PASSES
 
     SERIES --> TIME
     TRACK --> GT
     FOOTPRINTS --> GT
+    POINT --> GT
     ACCESS --> STATION
-    METRICS --> STATION
+    POINT --> STATION
     ACCESS --> PASSES
 
     classDef store fill:#e8f1ff,stroke:#2463a6,stroke-width:2px
     classDef context fill:#fff7d6,stroke:#9a6700,stroke-width:2px
     classDef view fill:#f4f4f4,stroke:#666,stroke-width:2px
-    class RAW,SERIES,EARTH,TRACK,ACCESS,METRICS,FOOTPRINTS store
+    class RAW,SERIES,EARTH,TRACK,ACCESS,POINT,FOOTPRINTS store
     class CONTEXT_NODE,BINDING context
     class TIME,TRAJ,GT,STATION,PASSES view

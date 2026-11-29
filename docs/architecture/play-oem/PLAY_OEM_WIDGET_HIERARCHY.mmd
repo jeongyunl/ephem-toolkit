@@ -70,7 +70,7 @@ flowchart TB
         middle_tree --> view_panel["DataViewPanelHost<br/>wx.Panel, one per data view"]
         view_panel --> host_header["data_view_selector (wx.Choice) or data_view_title_label,<br/>Actions menu button, Close button"]
         view_panel --> data_view_scroller["data_view_scroller<br/>wx.ScrolledWindow, horizontal and vertical scroll"]
-        data_view_scroller --> view_content["MatplotlibPanel<br/>FigureCanvasWxAgg and optional toolbar<br/>or native wx content or empty_data_view_prompt"]
+        data_view_scroller --> view_content["MatplotlibWxAggPanel<br/>toolbar-free FigureCanvasWxAgg<br/>or native wx content or empty_data_view_prompt"]
     end
 
     subgraph TIMELINE ["Bottom strip"]
@@ -79,7 +79,7 @@ flowchart TB
         timeline_panel --> time_row["time_readout_row<br/>start label, current time prefix and entry,<br/>error label, and end label"]
         timeline_panel --> playback_controls_row["playback_sizer<br/>reverse speed presets, reverse play, forward play,<br/>forward speed presets, focus sink"]
         timeline_panel --> timeline_track_row["self.timeline_track_row<br/>wx.Panel, vertical TimeScrubber track"]
-        timeline_track_row --> time_scrubber["self.time_scrubber<br/>TimeScrubberWidget (wx.Panel)"]
+        timeline_track_row --> time_scrubber["self.time_scrubber<br/>PlaybackTimeScrubberWidget (wx.Panel)"]
         time_scrubber --> timeline_left_chevron["self.timeline_left_chevron<br/>pan earlier"]
         time_scrubber --> time_scrubber_column["slider and tick rail column"]
         time_scrubber_column --> timeline_slider["self.timeline_slider<br/>PlaybackTimeScrubber (custom wx.Control)<br/>zoomable track, coverage, playback/plot grips"]

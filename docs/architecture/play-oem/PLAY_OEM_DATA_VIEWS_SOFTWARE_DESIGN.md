@@ -42,14 +42,13 @@ backends. OEM parsing and derived-store scheduling remain outside this document.
 |---|---|
 | `DataViewSpec` / `DataViewPreset` | Canonical name, label, preset group, and opener. |
 | `DataViewRegistry` | Preset expansion, duplicate prevention, labels, and opener dispatch. |
-| `DataView` | Non-store build/update/range/close protocol. |
-| `StoreView` | Store-backed build/update protocol. |
+| `DataView` | Canonical store-backed build/update/range/close protocol. |
 | `StoreViewContext` | Stable snapshot, range, coverage, time unit, and sampling policy. |
 | `StoreViewBinding` | Store-tier subscriptions and rebinding. |
 | `StoreSeriesPlotView` | Shared 2D store/range/cursor lifecycle. |
 | `StoreTimeSeriesView` | Elapsed-time-axis conversion and seek metadata. |
 | `OrbitTimeSeriesView` | Shared public base for standard 2D views and wx presentation. |
-| `TimeSeriesWxPanelMixin` | wx panel, canvas, toolbar, status, and legend support. |
+| `TimeSeriesWxPanelMixin` | wx panel, canvas, status, legend, and click-to-seek support. |
 | `GroundStationAnalysisMixin` | Station selection and station-store support. |
 | `PlayerViewFactoryMixin` | Construct standard and station views. |
 | `Player3dViewFactoryMixin` | Construct 3D backend implementations. |
@@ -85,7 +84,8 @@ set_time_range(bounds, coverage)
 close()
 ```
 
-The base lifecycle supports startup and non-store test cases. The normal GUI path is store-backed.
+The normal GUI path uses this store-backed lifecycle. Compatibility series helpers remain available
+for tests and selected non-GUI callers; they are not a second application data owner.
 
 ### Store lifecycle
 

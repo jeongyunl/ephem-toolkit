@@ -10,8 +10,8 @@ describes this shipped path.
 
 The default application has a single direct-to-store loading path.
 
-The default playback range is the first two days of the OEM, and the default plot range
-follows playback. Saved settings override those defaults.
+The default playback range is the first 24 hours of the OEM (or its full coverage when shorter),
+and the default plot range follows playback. Saved settings override those defaults.
 
 ## Dataflow
 

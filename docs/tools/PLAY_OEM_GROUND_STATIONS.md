@@ -33,8 +33,8 @@ Profile, Ground Station Access, Pass List, Sky View, and Pass Ground Track. Choo
 Overview** or **Pass Study** from the preset selector in the Main Analysis header. Access
 Overview opens Station Status, Elevation Profile, Azimuth Profile, Range Profile, and Ground
 Station Access; Pass Study opens Pass List, Sky View, and Pass Ground Track as separate,
-stackable graph panels. Presets are also available through `--plots access-overview` and
-`--plots pass-study`; they do not change the default `overview` group. Use canonical view
+stackable graph panels. Presets are also available through `--data-views access-overview` and
+`--data-views pass-study`; they do not change the default `overview` group. Use canonical view
 names directly: Elevation Profile is `elevation-profile`, Ground Station Access is
 `ground-station-access`, and Pass List is `pass-list`.
 

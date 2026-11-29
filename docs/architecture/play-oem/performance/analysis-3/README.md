@@ -82,14 +82,20 @@ the profiler with `.venv/bin/python`. The profile and text summary are written a
 - `play-oem-baseline.prof`
 - `play-oem-baseline.txt`
 
-This baseline currently provides UI replay evidence. It is not yet the store-only
-baseline required for analysis-3 and should not be used as proof of an internal
-data-path improvement.
+This artifact is the UI replay baseline only. A separate store-only baseline is
+also recorded below; keep the two results distinct because the UI profile includes
+wx and Matplotlib work.
 
 ## Store-only baseline
 
-The next baseline artifact should be a store-only profiler that:
+The store-only profiler and baseline artifacts are now present:
 
+- [profile_oem_data_paths.py](profile_oem_data_paths.py)
+- [profile_oem_data_paths.sh](profile_oem_data_paths.sh)
+- [play-oem-data-baseline.prof](play-oem-data-baseline.prof)
+- [play-oem-data-baseline.txt](play-oem-data-baseline.txt)
+
+The profiler:
 - loads the existing OEM fixture through `OemDataStore`;
 - replays the recorded range sequence without creating a wx application;
 - optionally loads a station list from one to ten stations;
@@ -97,14 +103,7 @@ The next baseline artifact should be a store-only profiler that:
   and cursor-only exact timestamp lookups;
 - reports wall-clock median and cProfile totals separately.
 
-Required output names:
-
-- `profile_oem_data_paths.py`
-- `profile_oem_data_paths.sh`
-- `play-oem-data-baseline.prof`
-- `play-oem-data-baseline.txt`
-
-The store-only baseline should capture at least:
+The store-only baseline captures:
 
 - wall time and cProfile primitive-call count;
 - exact and interpolated `state_at` counts;

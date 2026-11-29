@@ -1,8 +1,9 @@
 # `play-oem` Ground Track view
 
 The Ground Track view plots the spacecraft's sub-satellite path on a whole-Earth map. Add it
-from a graph panel's view selector, or include `ground-track` in the startup plot selection. The
-`all` plot group includes Ground Track; `overview` remains the 3D orbit and speed/altitude views.
+from a graph panel's view selector, or include `ground-track` in the startup selection with
+`--data-views`. The `all` preset includes Ground Track; `overview` remains the 3D orbit and
+speed/altitude views.
 
 ## Requirements
 
@@ -36,9 +37,9 @@ Marble. The default minimum elevation is 10°; its integer control accepts 0° t
 At 0°, the two footprint boundaries coincide. At 90°, the minimum-elevation footprint contracts
 to the sub-satellite point.
 
-Center longitude is entered in degrees east and wraps to `[-180°, 180°)`. The Home button
-restores a full-world extent around the selected center. Use the Pan button, the zoom
-buttons, the mouse wheel, or the map scrollbars to navigate. Navigation applies only to the map
+Center longitude is entered in degrees east and wraps to `[-180°, 180°)`. The **Reset view** button
+restores a full-world extent around the selected center. Drag the map to pan, or use the zoom
+buttons, mouse wheel, and map scrollbars to navigate. Navigation applies only to the map
 panel and does not seek the playback timeline. The center control follows horizontal map
 navigation. While the track for a new center is being prepared, the map reprojects the
 previously displayed samples; the completed track then replaces this temporary preview.
