@@ -567,6 +567,9 @@ class GroundStationProfileRendererBase(
             interval_polygons=interval_polygons,
             mask_segment=mask_segment,
         )
+        if self.y_limits is None:
+            self._axes.relim()
+            self._axes.autoscale_view(scalex=False, scaley=True)
 
     def _visible_intervals(
         self,

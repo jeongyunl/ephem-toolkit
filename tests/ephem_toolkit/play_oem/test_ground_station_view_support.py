@@ -573,6 +573,9 @@ def test_range_profile_renderer_draws_mask_filtered_slant_ranges() -> None:
     finite_values = values[np.isfinite(values)]
     assert finite_values.min() >= 70.0
     assert finite_values.max() <= 100.0
+    lower, upper = renderer._axes.get_ylim()
+    assert lower < finite_values.min()
+    assert upper > finite_values.max()
     view.close()
 
 
