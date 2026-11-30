@@ -33,6 +33,7 @@ class FloatingPanel(wx.Panel):
         corner: PanelCorner = PanelCorner.TOP_RIGHT,
         interaction: PanelInteraction = PanelInteraction.HOVER,
         initially_expanded: bool = False,
+        focus_content_on_expand: bool = True,
         content_margin_dip: int = 8,
         popup_border_width_dip: int = 1,
     ) -> None:
@@ -64,6 +65,7 @@ class FloatingPanel(wx.Panel):
         self._host = parent
         self._corner = corner
         self._interaction = interaction
+        self._focus_content_on_expand = focus_content_on_expand
         self.SetName(name)
         self._expanded = False
         self._collapse_timer: wx.CallLater | None = None
@@ -318,7 +320,9 @@ class FloatingPanel(wx.Panel):
             if self._embedded_popup:
                 self._raise_embedded_panel()
             return
-        if self._embedded_popup or not self._uses_popup_window:
+        if self._focus_content_on_expand and (
+            self._embedded_popup or not self._uses_popup_window
+        ):
             self._focus_before_expand = wx.Window.FindFocus()
         self._expanded = True
         self._handle.Hide()
@@ -345,7 +349,9 @@ class FloatingPanel(wx.Panel):
         else:
             self._popup.Show()
             self.RefreshLayout()
-        if self._embedded_popup or not self._uses_popup_window:
+        if self._focus_content_on_expand and (
+            self._embedded_popup or not self._uses_popup_window
+        ):
             wx.CallAfter(self._focus_expanded_content)
 
     def Collapse(self) -> None:
@@ -361,7 +367,9 @@ class FloatingPanel(wx.Panel):
         self._handle.Show()
         self.Show()
         self.RefreshLayout()
-        if self._embedded_popup or not self._uses_popup_window:
+        if self._focus_content_on_expand and (
+            self._embedded_popup or not self._uses_popup_window
+        ):
             previous_focus = self._focus_before_expand
             self._focus_before_expand = None
             focus_target = (

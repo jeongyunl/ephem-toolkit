@@ -491,6 +491,7 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
             corner=PanelCorner.TOP_LEFT,
             interaction=PanelInteraction.CLICK,
             initially_expanded=True,
+            focus_content_on_expand=False,
         )
         self._coordinate_panel = coordinate_panel
         self._coordinate_readout = wx.StaticText(
@@ -979,8 +980,9 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         ):
             self._map_press = (float(event.x), float(event.y))
             self._map_pan_pointer = (float(event.x), float(event.y))
-            if self._map_pan_motion_id is None:
-                self._map_pan_motion_id = self._canvas.mpl_connect(
+            canvas = self._canvas
+            if self._map_pan_motion_id is None and canvas is not None:
+                self._map_pan_motion_id = canvas.mpl_connect(
                     "motion_notify_event", self._on_map_drag
                 )
         else:
@@ -997,9 +999,11 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
     def _on_map_release(self, event: Any) -> None:
         pressed = self._map_press
         self._map_press = None
-        if self._map_pan_motion_id is not None:
-            self._canvas.mpl_disconnect(self._map_pan_motion_id)
-            self._map_pan_motion_id = None
+        motion_id = self._map_pan_motion_id
+        self._map_pan_motion_id = None
+        canvas = self._canvas
+        if motion_id is not None and canvas is not None:
+            canvas.mpl_disconnect(motion_id)
         self._map_pan_pointer = None
         if (
             pressed is None

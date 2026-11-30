@@ -105,6 +105,7 @@ class TimeSeriesWxPanelMixin:
         corner: PanelCorner | str = PanelCorner.TOP_RIGHT,
         interaction: PanelInteraction | str = PanelInteraction.HOVER,
         initially_expanded: bool = False,
+        focus_content_on_expand: bool = True,
     ) -> FloatingPanel:
         """Create and register a floating surface for time-series controls/status."""
         floating = FloatingPanel(
@@ -114,6 +115,7 @@ class TimeSeriesWxPanelMixin:
             corner=corner,
             interaction=interaction,
             initially_expanded=initially_expanded,
+            focus_content_on_expand=focus_content_on_expand,
         )
         self._time_series_floating_panels.append(floating)
         return floating
@@ -151,6 +153,7 @@ class TimeSeriesWxPanelMixin:
             corner=PanelCorner.TOP_LEFT,
             interaction=PanelInteraction.CLICK,
             initially_expanded=True,
+            focus_content_on_expand=False,
         )
         label = self._create_time_series_status_label(
             panel.GetContentWindow(),
