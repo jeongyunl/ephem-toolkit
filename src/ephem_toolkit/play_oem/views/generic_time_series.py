@@ -252,7 +252,7 @@ class GenericTimeSeriesView(
             axes = tuple(subplots.flat)
         for axis_index, (axis, spec) in enumerate(zip(axes, snapshot.axes)):
             axis.set_ylabel(spec.ylabel)
-            axis.set_xlabel(self._time_unit.get_axis_label())
+            axis.set_xlabel("")
             axis.grid(True, alpha=0.25)
             setattr(axis, "_play_oem_seek_enabled", self.seek_on_click)
             setattr(axis, "_play_oem_time_origin_s", self._start_time_s)
@@ -410,7 +410,7 @@ class GenericTimeSeriesView(
         next_bindings: dict[str, tuple[StoreLineSegmentBinding, ...]] = {}
 
         for axis_index, (axis, spec) in enumerate(zip(self._axes, snapshot.axes)):
-            axis.set_xlabel(self._time_unit.get_axis_label())
+            axis.set_xlabel("")
             axis.set_ylabel(spec.ylabel)
             axis.grid(True, alpha=0.25)
             axis_lines = tuple(
