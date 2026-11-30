@@ -9,6 +9,7 @@ import numpy as np
 import wx
 from matplotlib.figure import Figure
 
+from ..display_time import UTC_DISPLAY
 from ..ground_stations import GroundStation
 from ..station_analysis import (
     StationAnalysisContext,
@@ -271,6 +272,7 @@ class GenericElevationProfileView(GenericTimeSeriesView):
         on_seek: Callable[[float], None] | None = None,
         selection_context: StationAnalysisContext | None = None,
         initial_range: ResolvedTimeRange | None = None,
+        display_time_zone: str = UTC_DISPLAY,
     ) -> None:
         provider = ElevationProfileDataProvider(
             stations,
@@ -287,6 +289,7 @@ class GenericElevationProfileView(GenericTimeSeriesView):
             start_time_s=float(cursor.t_start),
             coverage=(float(cursor.t_start), float(cursor.t_end)),
             on_seek=on_seek,
+            display_time_zone=display_time_zone,
             name=self.label,
             status_name=f"{self.label} status",
         )

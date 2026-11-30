@@ -10,7 +10,11 @@ import wx
 from matplotlib.axes import Axes
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from matplotlib.figure import Figure
+from matplotlib.ticker import FuncFormatter
 
+from ephem_toolkit.core import time_utils
+
+from ..display_time import DISPLAY_TIME_ZONES, LOCAL_DISPLAY, UTC_DISPLAY
 from ..matplotlib_helpers import create_time_series_figure
 from ..time_range import ResolvedTimeRange
 from ..time_unit import TimeUnit
@@ -24,6 +28,31 @@ from .plotting import (
     update_empty_message,
 )
 from .time_series_support import TimeSeriesWxPanelMixin
+
+
+def _format_time_tick(
+    value: float,
+    _position: int,
+    *,
+    axis: Axes,
+    origin_s: float,
+    divisor_s: float,
+    display_time_zone: str,
+) -> str:
+    intervals_s = np.diff(axis.get_xticks()) * divisor_s
+    intervals_s = intervals_s[np.isfinite(intervals_s) & (intervals_s > 0.0)]
+    interval_s = float(np.median(intervals_s)) if intervals_s.size else 0.0
+
+    moment = time_utils.tt_s_to_datetime(origin_s + value * divisor_s)
+    if display_time_zone == LOCAL_DISPLAY:
+        moment = moment.astimezone()
+    if interval_s >= 86400.0:
+        format_string = "%Y-%m-%d"
+    elif interval_s >= 60.0:
+        format_string = "%H:%M"
+    else:
+        format_string = "%H:%M:%S"
+    return moment.strftime(format_string)
 
 
 @dataclass(frozen=True)
@@ -167,6 +196,7 @@ class GenericTimeSeriesView(
         start_time_s: float,
         coverage: tuple[float, float] | None = None,
         on_seek=None,
+        display_time_zone: str = UTC_DISPLAY,
         name: str = "Time Series",
         status_name: str = "Time Series status",
     ) -> None:
@@ -179,12 +209,15 @@ class GenericTimeSeriesView(
             raise ValueError("coverage start must not exceed coverage end")
         if not isinstance(time_unit, TimeUnit):
             raise TypeError("time_unit must be a TimeUnit")
+        if display_time_zone not in DISPLAY_TIME_ZONES:
+            raise ValueError("display_time_zone must be 'UTC' or 'local'")
         if not name.strip():
             raise ValueError("name must be non-empty")
 
         self._parent = parent
         self.provider = provider
         self._time_unit = time_unit
+        self._display_time_zone = display_time_zone
         self._coverage = coverage
         self._plot_range: ResolvedTimeRange | None = None
         self._start_time_s = float(start_time_s)
@@ -253,6 +286,18 @@ class GenericTimeSeriesView(
         for axis_index, (axis, spec) in enumerate(zip(axes, snapshot.axes)):
             axis.set_ylabel(spec.ylabel)
             axis.set_xlabel("")
+            axis.xaxis.set_major_formatter(
+                FuncFormatter(
+                    lambda value, position, target=axis: _format_time_tick(
+                        value,
+                        position,
+                        axis=target,
+                        origin_s=self._start_time_s,
+                        divisor_s=self._divisor_s,
+                        display_time_zone=self._display_time_zone,
+                    )
+                )
+            )
             axis.grid(True, alpha=0.25)
             setattr(axis, "_play_oem_seek_enabled", self.seek_on_click)
             setattr(axis, "_play_oem_time_origin_s", self._start_time_s)
@@ -261,14 +306,12 @@ class GenericTimeSeriesView(
                 axis.set_ylim(spec.y_limits)
             else:
                 axis.set_ylim(auto=True)
-            empty = update_empty_message(
+            update_empty_message(
                 axis,
                 f"generic-time-series-empty-{axis_index}",
                 snapshot.empty_message,
                 visible=False,
             )
-            axis.figure
-            del empty
 
         cursor = tuple(
             initialize_time_series_cursor(axis, label="Playback")
@@ -530,6 +573,17 @@ class GenericTimeSeriesView(
             set_stations(stations)
         if self._figure is not None:
             self.refresh()
+
+    def set_display_time_zone(self, display_time_zone: str) -> None:
+        """Update x-axis tick labels when the application's display zone changes."""
+        if display_time_zone not in DISPLAY_TIME_ZONES:
+            raise ValueError("display_time_zone must be 'UTC' or 'local'")
+        if display_time_zone == self._display_time_zone:
+            return
+        self._display_time_zone = display_time_zone
+        canvas = getattr(self, "_time_series_canvas", None)
+        if canvas is not None:
+            canvas.draw_idle()
 
     def update(self, time_s: float) -> None:
         self._current_time_s = float(time_s)

@@ -12,6 +12,8 @@ from matplotlib.axes import Axes
 from matplotlib.backend_bases import MouseButton
 from matplotlib.figure import Figure
 
+from ephem_toolkit.core import time_utils
+from ephem_toolkit.play_oem.display_time import LOCAL_DISPLAY, UTC_DISPLAY
 from ephem_toolkit.play_oem.time_range import ResolvedTimeRange
 from ephem_toolkit.play_oem.time_unit import TimeUnit
 from ephem_toolkit.play_oem.views.generic_elevation_profile import (
@@ -163,6 +165,45 @@ def test_generic_view_builds_external_lines_and_fixed_limits() -> None:
     assert len(figure.axes[0].lines) >= 3
     view.close()
     assert provider.closed
+
+
+def test_generic_view_formats_x_ticks_as_playback_time_labels() -> None:
+    provider = _Provider(_snapshot())
+    view = GenericTimeSeriesView(
+        provider=provider,
+        time_unit=TimeUnit.MINUTES,
+        start_time_s=0.0,
+        coverage=(0.0, 120.0),
+    )
+    figure = view.build(ResolvedTimeRange(0.0, 120.0))
+    assert isinstance(figure, Figure)
+    axis = figure.axes[0]
+    formatter = axis.xaxis.get_major_formatter()
+
+    assert formatter(0.0, 0) == time_utils.tt_s_to_datetime(0.0).strftime(
+        "%H:%M:%S"
+    )
+    assert formatter(1.0, 1) == time_utils.tt_s_to_datetime(60.0).strftime(
+        "%H:%M:%S"
+    )
+
+    draw_calls: list[bool] = []
+    view._time_series_canvas = SimpleNamespace(
+        draw_idle=lambda: draw_calls.append(True)
+    )
+    view.set_display_time_zone(LOCAL_DISPLAY)
+    assert draw_calls == [True]
+    assert formatter(0.0, 0) == time_utils.tt_s_to_datetime(0.0).astimezone().strftime(
+        "%H:%M:%S"
+    )
+    view.set_display_time_zone(UTC_DISPLAY)
+    assert formatter(0.0, 0) == time_utils.tt_s_to_datetime(0.0).strftime(
+        "%H:%M:%S"
+    )
+    with pytest.raises(ValueError, match="display_time_zone"):
+        view.set_display_time_zone("unsupported")
+
+    view.close()
 
 
 def test_generic_view_refreshes_lines_and_range() -> None:
@@ -359,7 +400,9 @@ def test_elevation_mask_checkbox_refreshes_generic_profile() -> None:
         TimeUnit.MINUTES,
         oem_loaded=True,
         on_station_manager=lambda: None,
+        display_time_zone=LOCAL_DISPLAY,
     )
+    assert view._display_time_zone == LOCAL_DISPLAY
     refreshed: list[bool] = []
     view._mask_filter_control = cast(
         Any,

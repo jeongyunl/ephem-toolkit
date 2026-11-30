@@ -62,6 +62,7 @@ class PlayerViewFactoryMixin:
                 on_seek=self._seek_from_data_view,
                 selection_context=self._station_analysis_contexts[stack],
                 initial_range=self._resolved_plot_range(),
+                display_time_zone=self._display_time_zone,
             ),
             panel_id=panel_id,
             stack=stack,
