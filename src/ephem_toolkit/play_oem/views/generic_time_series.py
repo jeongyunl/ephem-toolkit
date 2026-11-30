@@ -22,7 +22,6 @@ from .plotting import (
     set_shared_x_limits,
     time_bounds_to_axis,
     update_empty_message,
-    update_plot_legend,
 )
 from .time_series_support import TimeSeriesWxPanelMixin
 
@@ -253,8 +252,6 @@ class GenericTimeSeriesView(
             axes = tuple(subplots.flat)
         for axis_index, (axis, spec) in enumerate(zip(axes, snapshot.axes)):
             axis.set_ylabel(spec.ylabel)
-            if spec.title:
-                axis.set_title(spec.title)
             axis.set_xlabel(self._time_unit.get_axis_label())
             axis.grid(True, alpha=0.25)
             setattr(axis, "_play_oem_seek_enabled", self.seek_on_click)
@@ -415,7 +412,6 @@ class GenericTimeSeriesView(
         for axis_index, (axis, spec) in enumerate(zip(self._axes, snapshot.axes)):
             axis.set_xlabel(self._time_unit.get_axis_label())
             axis.set_ylabel(spec.ylabel)
-            axis.set_title(spec.title or "")
             axis.grid(True, alpha=0.25)
             axis_lines = tuple(
                 line
@@ -481,11 +477,6 @@ class GenericTimeSeriesView(
                 f"generic-time-series-empty-{axis_index}",
                 snapshot.empty_message,
                 visible=not axis_lines,
-            )
-            update_plot_legend(
-                axis,
-                f"generic-time-series-legend-{axis_index}",
-                location="upper right",
             )
         self._line_bindings = next_bindings
         self._update_legend()

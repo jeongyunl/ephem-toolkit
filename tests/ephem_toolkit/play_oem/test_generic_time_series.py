@@ -155,8 +155,9 @@ def test_generic_view_builds_external_lines_and_fixed_limits() -> None:
     assert provider.snapshot_calls == [(100.0, 220.0, (100.0, 220.0))]
     assert len(figure.axes) == 1
     assert figure.axes[0].get_ylabel() == "Value"
-    assert figure.axes[0].get_title() == "External series"
+    assert figure.axes[0].get_title() == ""
     assert figure.axes[0].get_ylim() == (-2.0, 2.0)
+    assert figure.axes[0].get_legend() is None
     assert len(view._line_bindings["value"]) == 2
     assert len(figure.axes[0].lines) >= 3
     view.close()
@@ -189,6 +190,8 @@ def test_generic_view_refreshes_lines_and_range() -> None:
     view.refresh(coverage=(100.0, 220.0))
 
     assert axis.get_ylabel() == "Updated Value"
+    assert axis.get_title() == ""
+    assert axis.get_legend() is None
     assert len(view._line_bindings["value"]) == 1
     assert view._snapshot is provider._snapshot
 
