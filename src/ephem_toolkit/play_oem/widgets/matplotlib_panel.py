@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import wx
 from matplotlib.artist import Artist
@@ -56,11 +56,48 @@ MINIMUM_CANVAS_HEIGHT_DIP: int = 240
 MINIMUM_PREFERRED_HEIGHT_FRACTION: float = 0.6
 """Fraction of the preferred canvas height used as its minimum."""
 
+class ViewportClippedFigureCanvasWxAgg(FigureCanvasWxAgg):
+    """Keep wxAgg repainting inside every visible ancestor client area."""
+
+    def gui_repaint(self, drawDC: Any = None) -> None:
+        """Clip both paint-event and immediate blit repaints to the viewport."""
+        owns_dc = drawDC is None
+        dc = wx.ClientDC(self) if owns_dc else drawDC
+        canvas_rect = self.GetScreenRect()
+        visible_rect = wx.Rect(canvas_rect)
+        parent = self.GetParent()
+        while parent is not None and not visible_rect.IsEmpty():
+            parent_rect = wx.Rect(
+                parent.ClientToScreen(wx.Point(0, 0)),
+                parent.GetClientSize(),
+            )
+            visible_rect = visible_rect.Intersect(parent_rect)
+            parent = parent.GetParent()
+
+        if visible_rect.IsEmpty():
+            if owns_dc:
+                dc.Destroy()
+            return
+
+        canvas_origin = self.ClientToScreen(wx.Point(0, 0))
+        dc.SetClippingRegion(
+            visible_rect.x - canvas_origin.x,
+            visible_rect.y - canvas_origin.y,
+            visible_rect.width,
+            visible_rect.height,
+        )
+        try:
+            super().gui_repaint(drawDC=dc)
+        finally:
+            dc.DestroyClippingRegion()
+            if owns_dc:
+                dc.Destroy()
+
 
 def _figure_layout(figure: Figure) -> tuple[object, ...]:
     """Return geometry and view limits relevant to a cached cursor background."""
     return (
-        tuple(figure.bbox.bounds),
+        tuple(cast(Bbox, getattr(figure, "bbox")).bounds),
         tuple((axes.get_xlim(), axes.get_ylim()) for axes in figure.axes),
     )
 
@@ -76,7 +113,7 @@ class _CursorBlitter:
 
     def capture(self) -> None:
         """Cache the just-drawn figure without animated cursors, then draw them."""
-        figure = self._canvas.figure
+        figure = cast(Figure, getattr(self._canvas, "figure"))
         self._background = None
         if self._canvas.is_saving():
             return
@@ -88,18 +125,20 @@ class _CursorBlitter:
         )
         if not self._animated:
             return
-        self._background = self._canvas.copy_from_bbox(figure.bbox)
+        self._background = self._canvas.copy_from_bbox(
+            cast(Bbox, getattr(figure, "bbox"))
+        )
         self._layout = _figure_layout(figure)
         self._draw_animated()
 
     def redraw(self) -> bool:
         """Blit animated cursors when the cached figure layout is still valid."""
-        figure = self._canvas.figure
+        figure = cast(Figure, getattr(self._canvas, "figure"))
         if self._background is None or _figure_layout(figure) != self._layout:
             return False
         self._canvas.restore_region(self._background)
         self._draw_animated()
-        self._canvas.blit(figure.bbox)
+        self._canvas.blit(cast(Bbox, getattr(figure, "bbox")))
         return True
 
     def clear(self) -> None:
@@ -149,7 +188,9 @@ class MatplotlibWxAggPanel(wx.Panel):
         self._responsive_marker_sizes: dict[Line2D, float] = {}
         self._preparing_initial_layout = False
         self._figure_released = False
-        figure.set_layout_engine(None)
+        # Matplotlib accepts None to disable layout, though its public stub
+        # currently omits that supported value.
+        getattr(figure, "set_layout_engine")(None)
 
         scale_factor = float(self.GetDPIScaleFactor())
         self.minimum_canvas_size = (
@@ -165,7 +206,7 @@ class MatplotlibWxAggPanel(wx.Panel):
         self.preferred_canvas_size = _preferred_canvas_size(figure, scale_factor)
 
         self._canvas_host = wx.Panel(self, wx.ID_ANY)
-        self.canvas = FigureCanvasWxAgg(
+        self.canvas = ViewportClippedFigureCanvasWxAgg(
             self._canvas_host,
             wx.ID_ANY,
             figure,
@@ -265,10 +306,11 @@ class MatplotlibWxAggPanel(wx.Panel):
             return False
         self._subplot_layout_figure_width = figure_width
         left = _left_subplot_boundary(self.figure)
-        if math.isclose(self.figure.subplotpars.left, left, abs_tol=1e-4):
+        subplot_params = getattr(self.figure, "subplotpars")
+        if math.isclose(subplot_params.left, left, abs_tol=1e-4):
             return False
         self.figure.subplots_adjust(left=left)
-        subplot_params = self.figure.subplotpars
+        subplot_params = getattr(self.figure, "subplotpars")
         if self._base_subplot_bounds is not None:
             _base_left, right, bottom, top = self._base_subplot_bounds
             self._base_subplot_bounds = (left, right, bottom, top)
@@ -374,11 +416,11 @@ class MatplotlibWxAggPanel(wx.Panel):
         axes_list = self.figure.axes
         if not axes_list:
             return False
-        figure_bounds = self.figure.bbox
+        figure_bounds = cast(Bbox, getattr(self.figure, "bbox"))
         if figure_bounds.width <= 0 or figure_bounds.height <= 0:
             return False
 
-        subplot_params = self.figure.subplotpars
+        subplot_params = getattr(self.figure, "subplotpars")
         current_subplot_bounds = (
             subplot_params.left,
             subplot_params.right,
@@ -461,7 +503,7 @@ class MatplotlibWxAggPanel(wx.Panel):
 
             for label in (
                 axes.yaxis.label,
-                axes.title,
+                cast(Text, getattr(axes, "title")),
                 axes.xaxis.get_offset_text(),
                 axes.yaxis.get_offset_text(),
             ):
@@ -480,10 +522,10 @@ class MatplotlibWxAggPanel(wx.Panel):
             if decoration_bounds:
                 axes_decorations.append(
                     (
-                        axes_bounds,
+                        cast(Bbox, axes_bounds),
                         decoration_bounds,
                         vertical_decoration_bounds,
-                        y_label_bounds,
+                        cast(Bbox | None, y_label_bounds),
                     )
                 )
 
@@ -546,7 +588,7 @@ class MatplotlibWxAggPanel(wx.Panel):
         bottom = min(0.45, bottom)
         top = max(0.55, top)
 
-        subplot_params = self.figure.subplotpars
+        subplot_params = getattr(self.figure, "subplotpars")
         margins_changed = (
             not math.isclose(subplot_params.left, left, abs_tol=1e-4)
             or not math.isclose(subplot_params.right, right, abs_tol=1e-4)
@@ -560,7 +602,7 @@ class MatplotlibWxAggPanel(wx.Panel):
                 bottom=bottom,
                 top=top,
             )
-        subplot_params = self.figure.subplotpars
+        subplot_params = getattr(self.figure, "subplotpars")
         self._applied_subplot_bounds = (
             subplot_params.left,
             subplot_params.right,
@@ -593,7 +635,7 @@ class MatplotlibWxAggPanel(wx.Panel):
 def _axes_label_texts(axes: Axes) -> tuple[Text, ...]:
     """Return axis titles, labels, and tick labels without touching data labels."""
     texts = [
-        axes.title,
+        cast(Text, getattr(axes, "title")),
         axes.xaxis.label,
         axes.yaxis.label,
         axes.xaxis.get_offset_text(),

@@ -229,7 +229,10 @@ class DataViewStackMixin:
             parent, wx.ID_ANY, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH
         )
         splitter.SetMinimumPaneSize(SASH_DRAG_MIN_PANE)
-        splitter.SetSashGravity(0.5)
+        # Keep the data-view panes at their requested heights when the main
+        # window changes height. The trailing scroll-space pane absorbs the
+        # size change, so it can scroll instead of stretching each view.
+        splitter.SetSashGravity(0.0)
         splitter.Bind(
             wx.EVT_SPLITTER_SASH_POS_CHANGING,
             lambda event, stack=stack, splitter=splitter: (
