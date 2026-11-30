@@ -289,7 +289,41 @@ def test_elevation_provider_builds_store_backed_snapshot() -> None:
     assert len(snapshot.lines) == 2
     assert snapshot.lines[0].label == "North elevation"
     assert snapshot.lines[1].label == "10° mask"
+    assert np.isnan(snapshot.lines[0].values[0])
+    assert np.isfinite(snapshot.lines[0].values[1:]).all()
     assert snapshot.status == "North · Elevation 25.0°"
+
+    provider.set_show_only_above_minimum_elevation(False)
+    unfiltered = provider.snapshot(100.0, 220.0, (100.0, 220.0))
+    assert np.isfinite(unfiltered.lines[0].values).all()
+
+
+def test_elevation_mask_checkbox_refreshes_generic_profile() -> None:
+    from ephem_toolkit.play_oem.ground_stations import GroundStation
+
+    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
+    view = GenericElevationProfileView(
+        cast(Any, None),
+        SimpleNamespace(t_start=100.0, t_end=220.0),
+        [station],
+        TimeUnit.MINUTES,
+        oem_loaded=True,
+        on_station_manager=lambda: None,
+    )
+    refreshed: list[bool] = []
+    view._mask_filter_control = cast(
+        Any,
+        SimpleNamespace(GetValue=lambda: False),
+    )
+    view.refresh = lambda: refreshed.append(
+        view._provider.show_only_above_minimum_elevation
+    )
+
+    view._on_mask_filter_toggled(cast(Any, None))
+
+    assert view._provider.show_only_above_minimum_elevation is False
+    assert refreshed == [False]
+    view.close()
 
 
 def test_generic_elevation_view_is_registered_as_a_distinct_view() -> None:

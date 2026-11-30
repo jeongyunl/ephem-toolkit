@@ -42,6 +42,7 @@ class ElevationProfileDataProvider:
         self._selected_station_id = (
             self._stations[0].station_id if self._stations else None
         )
+        self.show_only_above_minimum_elevation = True
         self.on_station_manager = on_station_manager
 
     @property
@@ -69,6 +70,9 @@ class ElevationProfileDataProvider:
             self._selected_station_id = station_id
         elif station_id is None:
             self._selected_station_id = None
+
+    def set_show_only_above_minimum_elevation(self, enabled: bool) -> None:
+        self.show_only_above_minimum_elevation = bool(enabled)
 
     def snapshot(
         self,
@@ -111,9 +115,10 @@ class ElevationProfileDataProvider:
                 continue
             segment_times = times[first:stop]
             segment_elevations = elevations[first:stop].copy()
-            segment_elevations[
-                segment_elevations < station.minimum_elevation_deg
-            ] = np.nan
+            if self.show_only_above_minimum_elevation:
+                segment_elevations[
+                    segment_elevations < station.minimum_elevation_deg
+                ] = np.nan
             lines.append(
                 TimeSeriesLine(
                     f"{station.name} elevation",
@@ -272,11 +277,21 @@ class GenericElevationProfileView(GenericTimeSeriesView):
             "Manage Ground Stations",
         )
         manage.Bind(wx.EVT_BUTTON, lambda _event: self._on_station_manager())
+        mask = wx.CheckBox(
+            controls,
+            wx.ID_ANY,
+            "Show only above minimum elevation",
+        )
+        mask.SetName(f"{self.label} above-mask filter")
+        mask.SetValue(self._provider.show_only_above_minimum_elevation)
+        mask.Bind(wx.EVT_CHECKBOX, self._on_mask_filter_toggled)
+        self._mask_filter_control = mask
         self._compact_time_series_controls((self._station_choice, manage))
         content = wx.BoxSizer(wx.HORIZONTAL)
         content.Add(station_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         content.Add(self._station_choice, 1, wx.EXPAND | wx.RIGHT, 8)
         content.Add(manage, 0)
+        content.Add(mask, 0, wx.ALIGN_CENTER_VERTICAL)
         settings.SetContentSizer(content)
         self._refresh_station_choice()
 
@@ -304,6 +319,14 @@ class GenericElevationProfileView(GenericTimeSeriesView):
         self._provider.select_station(station_id)
         if self._selection_context is not None:
             self._selection_context.select_station(station_id)
+        self.refresh()
+
+    def _on_mask_filter_toggled(self, _event: wx.CommandEvent) -> None:
+        if self._mask_filter_control is None:
+            return
+        self._provider.set_show_only_above_minimum_elevation(
+            self._mask_filter_control.GetValue()
+        )
         self.refresh()
 
     def close(self) -> None:
