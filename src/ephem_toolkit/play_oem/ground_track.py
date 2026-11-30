@@ -213,6 +213,35 @@ def split_ground_track_runs(
     if coordinates.timestamps_s.size == 0:
         return ()
 
+    finite = (
+        np.isfinite(coordinates.timestamps_s)
+        & np.isfinite(coordinates.latitude_rad)
+        & np.isfinite(coordinates.longitude_rad)
+    )
+    if not finite.all():
+        # Inverse map projections can yield non-finite coordinates outside
+        # their valid domain. Treat those samples as gaps so they do not reach
+        # the longitude wrap or connect otherwise separate track pieces.
+        valid_indices = np.flatnonzero(finite)
+        if valid_indices.size == 0:
+            return ()
+        breaks = np.flatnonzero(np.diff(valid_indices) > 1) + 1
+        valid_runs: list[GroundTrackRun] = []
+        for indices in np.split(valid_indices, breaks):
+            valid_runs.extend(
+                split_ground_track_runs(
+                    GroundTrackCoordinates(
+                        timestamps_s=coordinates.timestamps_s[indices],
+                        latitude_rad=coordinates.latitude_rad[indices],
+                        longitude_rad=coordinates.longitude_rad[indices],
+                        segment_ids=coordinates.segment_ids[indices],
+                        source_frame=coordinates.source_frame,
+                    ),
+                    center_longitude_deg,
+                )
+            )
+        return tuple(valid_runs)
+
     center_rad = np.deg2rad(((center_longitude_deg + 180.0) % 360.0) - 180.0)
     relative_lon = (coordinates.longitude_rad - center_rad + np.pi) % (
         2.0 * np.pi
