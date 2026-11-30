@@ -24,6 +24,73 @@ from .generic_time_series import (
     TimeSeriesSnapshot,
 )
 
+
+def _profile_samples_in_range(
+    times: np.ndarray,
+    elevations: np.ndarray,
+    start_s: float,
+    end_s: float,
+    minimum_elevation_deg: float,
+    *,
+    mask_below_minimum: bool,
+) -> tuple[np.ndarray, np.ndarray]:
+    first = max(0, int(np.searchsorted(times, start_s, side="left")) - 1)
+    stop = min(
+        len(times),
+        int(np.searchsorted(times, end_s, side="right")) + 1,
+    )
+    sample_times = times[first:stop]
+    sample_elevations = elevations[first:stop]
+    in_range = (sample_times >= start_s) & (sample_times <= end_s)
+    result_times = sample_times[in_range]
+    result_elevations = sample_elevations[in_range]
+    if not mask_below_minimum:
+        return result_times, result_elevations
+
+    result_elevations = np.where(
+        result_elevations >= minimum_elevation_deg,
+        result_elevations,
+        np.nan,
+    )
+    if sample_times.size < 2:
+        return result_times, result_elevations
+
+    previous_elevations = sample_elevations[:-1]
+    current_elevations = sample_elevations[1:]
+    crosses_threshold = (
+        np.isfinite(previous_elevations)
+        & np.isfinite(current_elevations)
+        & (
+            (
+                (previous_elevations < minimum_elevation_deg)
+                & (current_elevations > minimum_elevation_deg)
+            )
+            | (
+                (current_elevations < minimum_elevation_deg)
+                & (previous_elevations > minimum_elevation_deg)
+            )
+        )
+    )
+    crossing_times = sample_times[:-1] + (
+        (minimum_elevation_deg - previous_elevations)
+        / (current_elevations - previous_elevations)
+    ) * (sample_times[1:] - sample_times[:-1])
+    crosses_threshold &= (crossing_times >= start_s) & (
+        crossing_times <= end_s
+    )
+    crossing_times = crossing_times[crosses_threshold]
+
+    combined_times = np.concatenate((result_times, crossing_times))
+    combined_elevations = np.concatenate(
+        (
+            result_elevations,
+            np.full(crossing_times.shape, minimum_elevation_deg, dtype=float),
+        )
+    )
+    order = np.argsort(combined_times, kind="mergesort")
+    return combined_times[order], combined_elevations[order]
+
+
 if TYPE_CHECKING:
     from .data_view_base import StoreViewContext
 
@@ -109,16 +176,16 @@ class ElevationProfileDataProvider:
                 group.values[:, elevation_column],
                 dtype=float,
             )
-            first = int(np.searchsorted(times, start_s, side="left"))
-            stop = int(np.searchsorted(times, end_s, side="right"))
-            if stop <= first:
+            segment_times, segment_elevations = _profile_samples_in_range(
+                times,
+                elevations,
+                start_s,
+                end_s,
+                station.minimum_elevation_deg,
+                mask_below_minimum=self.show_only_above_minimum_elevation,
+            )
+            if not len(segment_times):
                 continue
-            segment_times = times[first:stop]
-            segment_elevations = elevations[first:stop].copy()
-            if self.show_only_above_minimum_elevation:
-                segment_elevations[
-                    segment_elevations < station.minimum_elevation_deg
-                ] = np.nan
             lines.append(
                 TimeSeriesLine(
                     f"{station.name} elevation",

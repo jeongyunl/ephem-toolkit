@@ -301,6 +301,52 @@ def test_elevation_provider_builds_store_backed_snapshot() -> None:
     assert np.isfinite(unfiltered.lines[0].values).all()
 
 
+def test_elevation_provider_interpolates_minimum_elevation_crossings() -> None:
+    from ephem_toolkit.play_oem.ground_stations import GroundStation
+
+    station = GroundStation(
+        "north",
+        "North",
+        0.0,
+        0.0,
+        0.0,
+        minimum_elevation_deg=20,
+    )
+    provider = ElevationProfileDataProvider([station])
+    group = SimpleNamespace(
+        columns=("t", "elevation_deg"),
+        values=np.asarray(
+            [
+                [100.0, 10.0],
+                [200.0, 60.0],
+                [300.0, 10.0],
+            ],
+            dtype=float,
+        ),
+    )
+    context = SimpleNamespace(
+        station_access=lambda selected, **_kwargs: SimpleNamespace(
+            value=SimpleNamespace(
+                profiles=(SimpleNamespace(group=group),),
+            )
+        ),
+        station_metrics_at=lambda selected, time_s: SimpleNamespace(
+            elevation_deg=25.0
+        ),
+    )
+    provider.set_context(context)
+
+    snapshot = provider.snapshot(100.0, 300.0, (100.0, 300.0))
+
+    profile = snapshot.lines[0]
+    assert profile.times_s.tolist() == [100.0, 120.0, 200.0, 280.0, 300.0]
+    np.testing.assert_allclose(
+        profile.values,
+        [float("nan"), 20.0, 60.0, 20.0, float("nan")],
+        equal_nan=True,
+    )
+
+
 def test_elevation_mask_checkbox_refreshes_generic_profile() -> None:
     from ephem_toolkit.play_oem.ground_stations import GroundStation
 
