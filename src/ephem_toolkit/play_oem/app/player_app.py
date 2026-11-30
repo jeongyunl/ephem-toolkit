@@ -482,12 +482,6 @@ class PlayerApp(
                 self.open_elevation_profile_view,
             ),
             (
-                "generic-elevation-profile",
-                "Generic Elevation Profile",
-                "access-overview",
-                self.open_generic_elevation_profile_view,
-            ),
-            (
                 "azimuth-profile",
                 "Azimuth Profile",
                 "access-overview",

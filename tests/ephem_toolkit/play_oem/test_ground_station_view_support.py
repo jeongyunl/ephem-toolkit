@@ -33,7 +33,6 @@ from ephem_toolkit.play_oem.views.data_view_base import (
 from ephem_toolkit.play_oem.views.ground_station import (
     ANALYSIS_PANEL_MODES,
     AzimuthProfileRenderer,
-    ElevationProfileRenderer,
     GroundStationView,
     RangeProfileRenderer,
 )
@@ -145,15 +144,15 @@ def test_station_access_binding_retries_incomplete_query_for_same_snapshot(
     assert not binding.prepare(context, stations=(station,), oem_loaded=True)
 
 
-def test_profile_static_axis_configuration_is_reused() -> None:
+def test_station_profile_static_axis_configuration_is_reused() -> None:
     figure = Figure()
     axes = figure.add_subplot(111)
-    renderer = object.__new__(ElevationProfileRenderer)
+    renderer = object.__new__(AzimuthProfileRenderer)
     renderer._axes = axes
     renderer._cursor = SimpleNamespace(t_start=100.0)
     renderer._time_unit = TimeUnit.MINUTES
     renderer._display_time_zone = "UTC"
-    renderer.y_label = "Elevation (degrees)"
+    renderer.y_label = "Azimuth (degrees)"
     renderer._profile_static_axis_configured = False
     renderer._profile_static_axis_zone = None
 
@@ -167,7 +166,7 @@ def test_profile_static_axis_configuration_is_reused() -> None:
     assert len(tick_label.splitlines()[1]) == 5
     assert "UTC" not in tick_label
     assert axes.get_xlabel() == "UTC"
-    assert axes.get_ylabel() == "Elevation (degrees)"
+    assert axes.get_ylabel() == "Azimuth (degrees)"
 
 
 def test_station_profile_artist_binding_reuses_profile_artists() -> None:
@@ -179,58 +178,22 @@ def test_station_profile_artist_binding_reuses_profile_artists() -> None:
         axes,
         [(np.asarray([0.0, 10.0]), np.asarray([20.0, 30.0]))],
         profile_labels=("North · segment",),
-        interval_polygons=(
-            np.asarray(
-                (
-                    (0.0, 0.0),
-                    (10.0, 0.0),
-                    (10.0, 95.0),
-                    (0.0, 95.0),
-                    (0.0, 0.0),
-                )
-            ),
-        ),
-        mask_segment=(
-            np.asarray([0.0, 10.0]),
-            np.asarray([10.0, 10.0]),
-        ),
     )
     profile_line = binding.profile_binding.artists[0]
-    interval_patch = binding._interval_artists[0]
-    mask_line = binding.mask_binding.artists[0]
 
     binding.sync(
         axes,
         [(np.asarray([5.0, 15.0]), np.asarray([25.0, 35.0]))],
         profile_labels=("North · segment",),
-        interval_polygons=(
-            np.asarray(
-                (
-                    (5.0, 0.0),
-                    (15.0, 0.0),
-                    (15.0, 95.0),
-                    (5.0, 95.0),
-                    (5.0, 0.0),
-                )
-            ),
-        ),
-        mask_segment=(
-            np.asarray([5.0, 15.0]),
-            np.asarray([12.0, 12.0]),
-        ),
     )
 
     assert binding.profile_binding.artists[0] is profile_line
-    assert binding._interval_artists[0] is interval_patch
-    assert binding.mask_binding.artists[0] is mask_line
     np.testing.assert_allclose(profile_line.get_xdata(), [5.0, 15.0])
-    np.testing.assert_allclose(mask_line.get_ydata(), [12.0, 12.0])
 
 
 @pytest.mark.parametrize(
     ("panel_mode", "renderer_type"),
     [
-        ("elevation-profile", ElevationProfileRenderer),
         ("azimuth-profile", AzimuthProfileRenderer),
         ("range-profile", RangeProfileRenderer),
     ],
@@ -267,7 +230,7 @@ def test_ground_station_profile_uses_shared_click_to_seek_handler() -> None:
     sought: list[float] = []
     view = GroundStationView(
         cast(Any, None),
-        "elevation-profile",
+        "azimuth-profile",
         cast(Any, SimpleNamespace(t_start=100.0, t_end=200.0)),
         [],
         TimeUnit.MINUTES,
@@ -297,11 +260,12 @@ def test_ground_station_profile_uses_shared_click_to_seek_handler() -> None:
     view.close()
 
 
-def test_ground_station_view_rejects_unknown_panel_mode() -> None:
+@pytest.mark.parametrize("panel_mode", ("unknown", "elevation-profile"))
+def test_ground_station_view_rejects_unknown_panel_mode(panel_mode: str) -> None:
     with pytest.raises(ValueError, match="unknown Ground Station panel mode"):
         GroundStationView(
             cast(Any, None),
-            "unknown",
+            panel_mode,
             cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
             [],
             TimeUnit.MINUTES,
@@ -314,156 +278,10 @@ def test_ground_station_view_rejects_unknown_panel_mode() -> None:
 def test_ground_station_analysis_modes_are_complete() -> None:
     assert ANALYSIS_PANEL_MODES == frozenset(
         (
-            "elevation-profile",
             "azimuth-profile",
             "range-profile",
         )
     )
-
-
-def test_elevation_profile_status_reports_live_elevation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
-    cursor = SimpleNamespace(t_start=0.0, t_end=120.0)
-    view = GroundStationView(
-        cast(Any, None),
-        "elevation-profile",
-        cast(Any, cursor),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=ResolvedTimeRange(0.0, 120.0),
-    )
-    renderer = view._create_renderer()
-    assert isinstance(renderer, ElevationProfileRenderer)
-    monkeypatch.setattr(
-        "ephem_toolkit.play_oem.views.ground_station.store_load_status_message",
-        lambda _context: None,
-    )
-    renderer._store_context = cast(
-        StoreViewContext,
-        SimpleNamespace(
-            station_metrics_at=lambda _station, _time: SimpleNamespace(
-                elevation_deg=34.25
-            )
-        ),
-    )
-    statuses: list[str] = []
-    renderer._status_label = cast(
-        wx.StaticText,
-        SimpleNamespace(SetLabel=lambda text: statuses.append(text)),
-    )
-    renderer._time_series_status_label = renderer._status_label
-
-    renderer.update(60.0)
-
-    assert statuses[-1] == "North · Elevation 34.2°"
-    view.close()
-
-
-@pytest.mark.skipif(
-    not hasattr(wx, "App") or not wx.App.IsDisplayAvailable(),
-    reason="wx display is not available",
-)
-def test_elevation_profile_builds_floating_controls_and_minimum_canvas() -> None:
-    app = wx.App.Get() or wx.App(False)
-    frame = wx.Frame(None, size=(1000, 700))
-    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
-    context = StationAnalysisContext()
-    view = GroundStationView(
-        frame,
-        "elevation-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=context,
-        initial_range=None,
-    )
-
-    try:
-        context = make_store_context(
-            [0.0, 60.0, 120.0],
-            [
-                np.asarray([7_000_000.0, 0.0, 0.0, 0.0, 7_500.0, 0.0]),
-                np.asarray([0.0, 7_000_000.0, 0.0, -7_500.0, 0.0, 0.0]),
-                np.asarray([-7_000_000.0, 0.0, 0.0, 0.0, -7_500.0, 0.0]),
-            ],
-            TimeUnit.MINUTES,
-        )
-        panel = view.build_from_store(context)
-        renderer = view._renderer
-        frame.Show()
-        app.Yield()
-        assert isinstance(renderer, ElevationProfileRenderer)
-        assert renderer._cursor_artists is not None
-        playback_cursor = renderer._cursor_artists[0]
-        assert playback_cursor.get_color() == TIME_SERIES_CURSOR_COLOR
-        assert playback_cursor.get_linestyle() == "--"
-        assert playback_cursor.get_label() == "Playback"
-        assert playback_cursor.get_visible()
-        renderer.update(60.0)
-        assert tuple(playback_cursor.get_xdata()) == (1.0, 1.0)
-        assert renderer._panel is panel
-        assert renderer._settings_panel is not None
-        assert renderer._status_panel is not None
-        assert renderer._status_panel.IsExpanded()
-        assert renderer._status_label is not None
-        assert renderer._status_label.GetName() == "Elevation Profile status text"
-        assert renderer._legend_panel is not None
-        assert renderer._legend_panel.GetName() == "Elevation Profile legend"
-        settings_handle = renderer._settings_panel.FindWindowByName(
-            "Elevation Profile settings handle label"
-        )
-        status_handle = renderer._status_panel.FindWindowByName(
-            "Elevation Profile status handle label"
-        )
-        legend_handle = renderer._legend_panel.FindWindowByName(
-            "Elevation Profile legend handle label"
-        )
-        assert settings_handle.GetLabel() == "≡"
-        assert status_handle.GetLabel() == "≡"
-        assert legend_handle.GetLabel() == "≡"
-        assert renderer._station_choice is not None
-        assert renderer._mask_filter_control is not None
-        assert renderer._canvas is not None
-        assert renderer._canvas.GetMinSize().width >= 64
-        assert renderer._canvas.GetMinSize().height >= 64
-        assert panel.GetMinSize().width >= 64
-        assert panel.GetMinSize().height >= 64
-    finally:
-        view.close()
-        frame.Destroy()
-
-
-def test_elevation_profile_renderer_uses_updated_implementation() -> None:
-    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
-    cursor = SimpleNamespace(t_start=0.0, t_end=120.0)
-    view = GroundStationView(
-        cast(Any, None),
-        "elevation-profile",
-        cast(Any, cursor),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-    )
-
-    renderer = view._create_renderer()
-
-    assert isinstance(renderer, ElevationProfileRenderer)
-    assert not hasattr(renderer, "delegate")
-    assert renderer.panel_mode == "elevation-profile"
-    assert renderer.seek_on_click is True
-    view.close()
 
 
 def test_azimuth_profile_status_reports_live_azimuth(
@@ -653,42 +471,6 @@ def test_range_profile_renderer_uses_updated_implementation() -> None:
     view.close()
 
 
-def test_elevation_factory_uses_ground_station_view() -> None:
-    context = StationAnalysisContext()
-    captured: dict[str, object] = {}
-
-    class Factory(PlayerViewFactoryMixin):
-        cursor = SimpleNamespace(t_start=0.0, t_end=120.0)
-        time_unit = TimeUnit.MINUTES
-        object_name = "Test object"
-        _ground_stations = ()
-        _oem_loaded = True
-        _display_time_zone = "UTC"
-        _station_analysis_contexts = {"middle": context}
-        workspace = SimpleNamespace(select_ground_stations=lambda: None)
-
-        def _open_data_view(self, name, creator, **kwargs):
-            captured["name"] = name
-            captured["creator"] = creator
-            captured["kwargs"] = kwargs
-
-        def _resolved_plot_range(self):
-            return None
-
-    factory = Factory()
-    cast(PlayerAppState, factory).open_elevation_profile_view(
-        panel_id="elevation", stack="middle", force_replace=False
-    )
-
-    creator = captured["creator"]
-    assert callable(creator)
-    view = creator(cast(Any, None))
-    assert isinstance(view, GroundStationView)
-    assert view.name == "elevation-profile"
-    assert isinstance(view._create_renderer(), ElevationProfileRenderer)
-    view.close()
-
-
 @pytest.mark.skipif(
     not hasattr(wx, "App") or not wx.App.IsDisplayAvailable(),
     reason="wx display is not available",
@@ -779,6 +561,9 @@ def test_azimuth_factory_uses_ground_station_view() -> None:
 
         def _resolved_plot_range(self):
             return None
+
+        def _seek_from_data_view(self, _time_s: float) -> None:
+            pass
 
     factory = Factory()
     cast(PlayerAppState, factory).open_azimuth_profile_view(
@@ -884,6 +669,9 @@ def test_range_factory_uses_ground_station_view() -> None:
 
         def _resolved_plot_range(self):
             return None
+
+        def _seek_from_data_view(self, _time_s: float) -> None:
+            pass
 
     factory = Factory()
     cast(PlayerAppState, factory).open_range_profile_view(

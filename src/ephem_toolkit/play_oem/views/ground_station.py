@@ -17,7 +17,7 @@ from ..display_time import UTC_DISPLAY, format_tt
 from ..ground_stations import GroundStation
 from ..matplotlib_helpers import create_time_series_figure
 from ..oem_data_store import StationAccessView, StoreQuery
-from ..station_access import AccessInterval, StationAccess
+from ..station_access import StationAccess
 from ..station_analysis import StationAnalysisContext, StationAnalysisSelection
 from ..time_range import ResolvedTimeRange
 from ..time_series_plot_controller import TimeSeriesPlotElement
@@ -40,9 +40,7 @@ from .plotting import initialize_time_series_cursor
 from .time_series_support import TimeSeriesWxPanelMixin
 from .time_series_view import TimeSeriesDataView
 
-ANALYSIS_PANEL_MODES = frozenset(
-    ("elevation-profile", "azimuth-profile", "range-profile")
-)
+ANALYSIS_PANEL_MODES = frozenset(("azimuth-profile", "range-profile"))
 
 
 def _format_profile_tick(time_s: float, display_time_zone: str) -> str:
@@ -90,12 +88,12 @@ class GroundStationProfileRendererBase(
 ):
     """Shared implementation shell for store-backed Ground Station profiles."""
 
-    panel_mode = "elevation-profile"
-    panel_label = "Elevation Profile"
-    y_label = "Elevation (degrees)"
-    y_limits = (0.0, 95.0)
-    status_metric = "Elevation"
-    status_unit = "°"
+    panel_mode: str
+    panel_label: str
+    y_label: str
+    y_limits: tuple[float, float] | None
+    status_metric: str
+    status_unit: str
     seek_on_click = True
 
     def __init__(
@@ -472,24 +470,6 @@ class GroundStationProfileRendererBase(
     ) -> None:
         if self._axes is None or self._time_range is None:
             return
-        interval_polygons: list[np.ndarray] = []
-        if self.panel_mode == "elevation-profile":
-            for index, interval in enumerate(self._visible_intervals(result)):
-                left = self._axis_time(interval.start_s)
-                right = self._axis_time(interval.end_s)
-                interval_polygons.append(
-                    np.asarray(
-                        (
-                            (left, 0.0),
-                            (right, 0.0),
-                            (right, 95.0),
-                            (left, 95.0),
-                            (left, 0.0),
-                        ),
-                        dtype=float,
-                    )
-                )
-
         sampler = self._station_time_sampling()
         profile_segments: list[tuple[np.ndarray, np.ndarray]] = []
         profile_labels: list[str | None] = []
@@ -508,21 +488,7 @@ class GroundStationProfileRendererBase(
             elevations = profile.elevations_deg[first:stop]
             if not len(times):
                 continue
-            if self.panel_mode == "elevation-profile":
-                display_times, display_values = sampler.sample(
-                    times,
-                    elevations,
-                    bounds_s=(float(times[0]), float(times[-1])),
-                    max_samples=MAX_DISPLAY_POINTS_PER_SEGMENT,
-                )
-                finite = np.isfinite(display_values)
-                display_values = np.asarray(display_values, dtype=float).copy()
-                if self._mask_filter_enabled:
-                    display_values[
-                        np.asarray(finite)
-                        & (display_values < station.minimum_elevation_deg)
-                    ] = np.nan
-            elif self.panel_mode == "azimuth-profile":
+            if self.panel_mode == "azimuth-profile":
                 azimuths = profile.azimuths_deg[first:stop]
                 source_values = (
                     np.column_stack((azimuths, elevations))
@@ -577,42 +543,14 @@ class GroundStationProfileRendererBase(
                 f"{station.name} · segment" if not plotted_profile else None
             )
             plotted_profile = True
-        mask_segment: tuple[np.ndarray, np.ndarray] | None = None
-        if self.panel_mode == "elevation-profile":
-            left, right = self._axis_bounds(self._time_range, self._coverage)
-            mask_segment = (
-                np.asarray((left, right), dtype=float),
-                np.asarray(
-                    (
-                        station.minimum_elevation_deg,
-                        station.minimum_elevation_deg,
-                    ),
-                    dtype=float,
-                ),
-            )
         self._profile_artist_binding.sync(
             self._axes,
             profile_segments,
             profile_labels=profile_labels,
-            interval_polygons=interval_polygons,
-            mask_segment=mask_segment,
         )
         if self.y_limits is None:
             self._axes.relim()
             self._axes.autoscale_view(scalex=False, scaley=True)
-
-    def _visible_intervals(
-        self,
-        result: StationAccess,
-    ) -> tuple[AccessInterval, ...]:
-        if self._time_range is None:
-            return ()
-        return tuple(
-            interval
-            for interval in result.intervals
-            if interval.start_s <= self._time_range.end_s
-            and interval.end_s >= self._time_range.start_s
-        )
 
     def _update_status_text(self) -> None:
         station = self._selected_ground_station()
@@ -636,8 +574,6 @@ class GroundStationProfileRendererBase(
             if metrics is not None:
                 if self.status_metric == "Azimuth":
                     value = metrics.azimuth_deg
-                elif self.status_metric == "Elevation":
-                    value = metrics.elevation_deg
                 else:
                     value = metrics.slant_range_km
                 message = (
@@ -674,17 +610,6 @@ class GroundStationProfileRendererBase(
             self._set_time_series_status(message)
 
 
-class ElevationProfileRenderer(GroundStationProfileRendererBase):
-    """Updated Elevation Profile renderer."""
-
-    panel_mode = "elevation-profile"
-    panel_label = "Elevation Profile"
-    y_label = "Elevation (degrees)"
-    y_limits = (0.0, 95.0)
-    status_metric = "Elevation"
-    status_unit = "°"
-
-
 class AzimuthProfileRenderer(GroundStationProfileRendererBase):
     """Updated Azimuth Profile renderer."""
 
@@ -718,7 +643,6 @@ class GroundStationView(
         str,
         type[GroundStationPanelRenderer],
     ] = {
-        "elevation-profile": ElevationProfileRenderer,
         "azimuth-profile": AzimuthProfileRenderer,
         "range-profile": RangeProfileRenderer,
     }
@@ -788,7 +712,6 @@ class GroundStationView(
         selection_context: StationAnalysisContext,
     ) -> GroundStationPanelRenderer:
         renderer_types = {
-            "elevation-profile": ElevationProfileRenderer,
             "azimuth-profile": AzimuthProfileRenderer,
             "range-profile": RangeProfileRenderer,
         }

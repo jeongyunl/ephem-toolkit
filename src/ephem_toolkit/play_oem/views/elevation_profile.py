@@ -1,4 +1,4 @@
-"""Provider-backed Elevation Profile view using the generic time-series view."""
+"""Provider-backed Elevation Profile built on the generic time-series view."""
 
 from __future__ import annotations
 
@@ -261,11 +261,11 @@ class ElevationProfileDataProvider:
         self.context = None
 
 
-class GenericElevationProfileView(GenericTimeSeriesView):
+class ElevationProfileView(GenericTimeSeriesView):
     """App-compatible Elevation Profile backed by GenericTimeSeriesView."""
 
-    name = "generic-elevation-profile"
-    label = "Generic Elevation Profile"
+    name = "elevation-profile"
+    label = "Elevation Profile"
     group = "access-overview"
 
     def __init__(

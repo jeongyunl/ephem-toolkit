@@ -16,9 +16,9 @@ from ephem_toolkit.core import time_utils
 from ephem_toolkit.play_oem.display_time import LOCAL_DISPLAY, UTC_DISPLAY
 from ephem_toolkit.play_oem.time_range import ResolvedTimeRange
 from ephem_toolkit.play_oem.time_unit import TimeUnit
-from ephem_toolkit.play_oem.views.generic_elevation_profile import (
+from ephem_toolkit.play_oem.views.elevation_profile import (
     ElevationProfileDataProvider,
-    GenericElevationProfileView,
+    ElevationProfileView,
 )
 from ephem_toolkit.play_oem.views.generic_time_series import (
     GenericTimeSeriesView,
@@ -434,11 +434,11 @@ def test_elevation_provider_interpolates_minimum_elevation_crossings() -> None:
     )
 
 
-def test_elevation_mask_checkbox_refreshes_generic_profile() -> None:
+def test_elevation_mask_checkbox_refreshes_profile() -> None:
     from ephem_toolkit.play_oem.ground_stations import GroundStation
 
     station = GroundStation("north", "North", 0.0, 0.0, 0.0)
-    view = GenericElevationProfileView(
+    view = ElevationProfileView(
         cast(Any, None),
         SimpleNamespace(t_start=100.0, t_end=220.0),
         [station],
@@ -464,17 +464,17 @@ def test_elevation_mask_checkbox_refreshes_generic_profile() -> None:
     view.close()
 
 
-def test_generic_elevation_view_is_registered_as_a_distinct_view() -> None:
-    assert GenericElevationProfileView.name == "generic-elevation-profile"
-    assert GenericElevationProfileView.label == "Generic Elevation Profile"
-    assert GenericElevationProfileView.group == "access-overview"
+def test_elevation_view_is_registered_as_a_distinct_view() -> None:
+    assert ElevationProfileView.name == "elevation-profile"
+    assert ElevationProfileView.label == "Elevation Profile"
+    assert ElevationProfileView.group == "access-overview"
 
 
-def test_generic_elevation_view_implements_store_lifecycle() -> None:
+def test_elevation_view_implements_store_lifecycle() -> None:
     from ephem_toolkit.play_oem.ground_stations import GroundStation
 
     station = GroundStation("north", "North", 0.0, 0.0, 0.0)
-    view = GenericElevationProfileView(
+    view = ElevationProfileView(
         cast(Any, None),
         SimpleNamespace(t_start=100.0, t_end=220.0),
         [station],

@@ -983,7 +983,7 @@ def test_ground_station_updates_refresh_open_station_data_views(
     assert updates == [(station,), (station,), (), ()]
 
 
-def test_canonical_saved_panel_names_open_focused_station_panels(
+def test_elevation_and_legacy_saved_panel_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     player, _data_views, _canvases, _frames = make_app(monkeypatch)
@@ -995,11 +995,16 @@ def test_canonical_saved_panel_names_open_focused_station_panels(
     )
 
     player.open_panel_data_view("elevation-profile", panel_id="elevation")
+    player.open_panel_data_view(
+        "generic-elevation-profile",
+        panel_id="legacy-generic-elevation",
+    )
     player.open_panel_data_view("removed-view", panel_id="removed")
     player.open_panel_data_view("pass-list", panel_id="passes")
 
     assert opened == [
         "elevation-profile",
+        app_support.EMPTY_DATA_VIEW,
         app_support.EMPTY_DATA_VIEW,
         "pass-list",
     ]
@@ -2644,7 +2649,6 @@ def test_controller_bounds_incremental_load_events_per_tick() -> None:
             None,
             {
                 "elevation-profile",
-                "generic-elevation-profile",
                 "azimuth-profile",
                 "range-profile",
                 "pass-list",
@@ -2741,7 +2745,9 @@ def test_partial_initial_range_refresh_excludes_all_data_views(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     player, _data_views, _canvases, _frames = make_app(monkeypatch)
-    player._open_panels["station"] = SimpleNamespace(data_view_name="elevation-profile")
+    player._open_panels["station"] = SimpleNamespace(
+        data_view_name="elevation-profile"
+    )
     player._open_panels["series"] = SimpleNamespace(data_view_name="speed-altitude")
     player._load_state.initial_range_ready = True
     player._load_state.coverage_complete = False
@@ -3616,7 +3622,6 @@ def test_new_data_view_panel_starts_empty_and_can_switch_between_empty_and_a_vie
         ("distance", "Geocentric Distance"),
         ("ground-track", "Ground Track"),
         ("elevation-profile", "Elevation Profile"),
-        ("generic-elevation-profile", "Generic Elevation Profile"),
         ("azimuth-profile", "Azimuth Profile"),
         ("range-profile", "Range Profile"),
         ("pass-list", "Pass List"),

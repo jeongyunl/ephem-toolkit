@@ -9,7 +9,6 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
-from matplotlib.patches import Polygon
 from matplotlib.path import Path
 from matplotlib.transforms import Affine2D
 
@@ -69,22 +68,13 @@ class StoreLineSegmentBinding:
 
 
 class StationProfileArtistBinding:
-    """Reuse Ground Station profile lines, access polygons, and mask lines."""
+    """Reuse Ground Station profile line artists."""
 
     def __init__(self) -> None:
         self.profile_binding = StoreLineSegmentBinding()
-        self.mask_binding = StoreLineSegmentBinding()
-        self._interval_artists: tuple[Polygon, ...] = ()
-        self._interval_controller_key = f"profile-polygons-{id(self)}"
 
     def clear(self) -> None:
         self.profile_binding.clear()
-        self.mask_binding.clear()
-        if self._interval_artists and self._interval_artists[0].figure is not None:
-            TimeSeriesPlotController.for_figure(
-                self._interval_artists[0].figure
-            ).remove_group(self._interval_controller_key)
-        self._interval_artists = ()
 
     def sync(
         self,
@@ -92,8 +82,6 @@ class StationProfileArtistBinding:
         profile_segments: Sequence[tuple[np.ndarray, np.ndarray]],
         *,
         profile_labels: Sequence[str | None] | None = None,
-        interval_polygons: Sequence[np.ndarray] = (),
-        mask_segment: tuple[np.ndarray, np.ndarray] | None = None,
     ) -> None:
         self.profile_binding.sync(
             axes,
@@ -102,40 +90,6 @@ class StationProfileArtistBinding:
             markers=tuple(None for _ in profile_segments),
             labels=profile_labels,
         )
-
-        self._interval_artists = TimeSeriesPlotController.for_figure(
-            axes.figure
-        ).sync_polygons(
-            self._interval_controller_key,
-            axes,
-            interval_polygons,
-            properties={
-                "closed": True,
-                "facecolor": "#d6e8ff",
-                "edgecolor": "#d6e8ff",
-                "linewidth": 0.0,
-                "alpha": 0.45,
-            },
-            labels=tuple(
-                "Access interval" if index == 0 else "_nolegend_"
-                for index in range(len(interval_polygons))
-            ),
-        )
-
-        if mask_segment is None:
-            self.mask_binding.sync(axes, ())
-        else:
-            mask_x, mask_y = mask_segment
-            self.mask_binding.sync(
-                axes,
-                ((mask_x, mask_y),),
-                color="#c74343",
-                linewidth=1.0,
-                markers=(None,),
-                linestyle="--",
-                zorder=2,
-                label="Station mask",
-            )
 
 
 class StoreArtistBinding:

@@ -361,12 +361,6 @@ class PlayerAppState(
         stack: str = "middle",
         force_replace: bool = False,
     ) -> None: ...
-    def open_generic_elevation_profile_view(
-        self,
-        panel_id: str | None = None,
-        stack: str = "middle",
-        force_replace: bool = False,
-    ) -> None: ...
     def open_azimuth_profile_view(
         self,
         panel_id: str | None = None,

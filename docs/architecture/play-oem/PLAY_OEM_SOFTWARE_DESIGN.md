@@ -199,7 +199,7 @@ class DataView(Protocol):
 - The registry includes orbit and diagnostic views, Ground Track, and the Ground Station panels.
   `overview` opens trajectory and speed/altitude; `state` opens state components; `motion` opens
   RTN, angular velocity, direction change, and distance; `access-overview` and `pass-study` are
-  optional station presets; `access-overview` expands to Station Status, Elevation Profile,
+  optional station presets;   `access-overview` expands to Station Status, Elevation Profile,
   Azimuth Profile, Range Profile, and Ground Station Access. `all` expands to every registered
   view. The registry powers `--data-views` and panel selection.
 

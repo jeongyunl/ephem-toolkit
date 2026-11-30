@@ -16,7 +16,7 @@ from ..views import (
     trajectory3d,
 )
 from ..views import ground_station as ground_station_view
-from ..views.generic_elevation_profile import GenericElevationProfileView
+from ..views.elevation_profile import ElevationProfileView
 from ..views import (
     ground_station_passes as ground_station_passes_view,
 )
@@ -43,16 +43,16 @@ class PlayerViewFactoryMixin:
 
     _selected_3d_backend: str | None
 
-    def open_generic_elevation_profile_view(
+    def open_elevation_profile_view(
         self: PlayerAppState,
         panel_id: str | None = None,
         stack: str = "middle",
         force_replace: bool = False,
     ) -> None:
-        """Open the provider-backed generic Elevation Profile view."""
+        """Open the provider-backed Elevation Profile view."""
         self._open_data_view(
-            "generic-elevation-profile",
-            lambda panel: GenericElevationProfileView(
+            "elevation-profile",
+            lambda panel: ElevationProfileView(
                 panel,
                 self.cursor,
                 self._ground_stations,
@@ -96,16 +96,6 @@ class PlayerViewFactoryMixin:
             panel_id=panel_id,
             stack=stack,
             force_replace=force_replace,
-        )
-
-    def open_elevation_profile_view(
-        self: PlayerAppState,
-        panel_id: str | None = None,
-        stack: str = "middle",
-        force_replace: bool = False,
-    ) -> None:
-        self._open_station_analysis_panel(
-            "elevation-profile", "elevation-profile", panel_id, stack, force_replace
         )
 
     def open_azimuth_profile_view(
