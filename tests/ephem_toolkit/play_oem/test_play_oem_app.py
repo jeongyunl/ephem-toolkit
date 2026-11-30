@@ -1609,6 +1609,20 @@ def test_workspace_timeline_uses_the_existing_fraction_seek_callback(
     player.close()
 
 
+def test_data_view_seek_updates_playback_ui(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    player, _data_views, _canvases, _frames = make_app(monkeypatch)
+    player.start()
+
+    player._seek_from_data_view(150.0)
+
+    assert player.clock.t_now == 150.0
+    assert player.workspace.progress == 0.5
+    assert player.workspace.current_utc
+    player.close()
+
+
 def test_matplotlib_cursor_updates_use_full_redraw_not_partial_blits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2630,6 +2644,7 @@ def test_controller_bounds_incremental_load_events_per_tick() -> None:
             None,
             {
                 "elevation-profile",
+                "generic-elevation-profile",
                 "azimuth-profile",
                 "range-profile",
                 "pass-list",

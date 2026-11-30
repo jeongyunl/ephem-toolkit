@@ -814,8 +814,10 @@ class PlayerApp(
             if callable(setter):
                 setter(self._ground_stations)
 
-    def _seek_from_ground_station_timeline(self, time_s: float) -> None:
-        """Seek playback from an access timeline click."""
+    def _seek_from_data_view(self, time_s: float) -> None:
+        """Seek playback from a data-view click and synchronize the UI."""
+        self._timeline_restore_state.file_current_time_s = None
+        self._load_state.cursor_anchor_s = None
         self.clock.seek(time_s)
         self._update_time_display()
 
