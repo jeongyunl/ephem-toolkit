@@ -71,6 +71,8 @@ class _DataViewStackState(Protocol):
         self, stack: str, splitter: wx.SplitterWindow, event: wx.SplitterEvent
     ) -> None: ...
 
+    def _on_view_preset_selected(self, selection: int) -> None: ...
+
     def _on_stack_scroll(self, stack: str, event: wx.ScrollWinEvent) -> None: ...
 
     def _flush_visible_data_view_redraws(self, stack: str) -> None: ...
@@ -195,6 +197,7 @@ class DataViewStackMixin:
             new_splitter = self._make_data_view_splitter(bottom_splitter, stack)
             new_bottom_panel = wx.Panel(new_splitter, wx.ID_ANY)
             new_bottom_panel.SetName(f"{stack} bottom scroll space")
+            new_bottom_panel.SetCanFocus(False)
             panel.Reparent(new_splitter)
             if not new_splitter.SplitHorizontally(
                 panel, new_bottom_panel, DEFAULT_DATA_VIEW_PANEL_HEIGHT
@@ -839,6 +842,7 @@ class DataViewStackMixin:
         stack_sizer.Add(empty_state_panel, 0, wx.EXPAND)
         stack_bottom_panel = wx.Panel(parent, wx.ID_ANY)
         stack_bottom_panel.SetName(f"{stack} bottom scroll space")
+        stack_bottom_panel.SetCanFocus(False)
         stack_bottom_panel.Hide()
         stack_scroller.SetSizer(stack_sizer)
         stack_scroller.Bind(
