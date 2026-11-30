@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from math import pi
 
 import wx
@@ -10,7 +11,6 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.text import Text
 
-from ..matplotlib_helpers import create_figure, style_axes
 from ..oem_data_store import ColumnGroupView, StoreQuery
 from ..time_range import ResolvedTimeRange
 from .data_view_base import (
@@ -19,16 +19,14 @@ from .data_view_base import (
     store_empty_label,
 )
 from .orbit_time_series import OrbitTimeSeriesView
+from .plot_artist_bindings import StoreArtistBinding
 from .plotting import (
-    StoreArtistBinding,
+    TimeSeriesAxisSpec,
     set_shared_x_limits,
     time_bounds_to_axis,
+    update_empty_message,
+    update_plot_legend,
 )
-
-CURSOR_LINE_COLOR: str = "tab:red"
-"""Color used for the playback cursor lines."""
-FIGURE_SIZE_INCHES: tuple[float, float] = (8.0, 6.0)
-"""Default direction-change figure size in inches."""
 
 
 class DirectionChangeView(OrbitTimeSeriesView):
@@ -48,7 +46,7 @@ class DirectionChangeView(OrbitTimeSeriesView):
         object_name: str,
         *,
         panel: wx.Window | None = None,
-        on_seek: object = None,
+        on_seek: Callable[[float], None] | None = None,
     ) -> None:
         """Create a direction-change view anchored at an OEM start time."""
         super().__init__(start_time_s, panel=panel, on_seek=on_seek)
@@ -67,50 +65,23 @@ class DirectionChangeView(OrbitTimeSeriesView):
         """Build from range-limited direction-rate columns owned by the store."""
         if self._figure is not None:
             raise RuntimeError("direction-change view has already been built")
-        figure = create_figure(FIGURE_SIZE_INCHES, constrained_layout=False)
-        angle_axes, rate_axes = figure.subplots(2, 1, sharex=True)
-        angle_axes.grid(True)
-        angle_axes.ticklabel_format(style="plain", axis="y")
-        rate_axes.grid(True)
-        rate_axes.ticklabel_format(style="plain", axis="y")
-        angle_axes.set_xlabel(context.time_unit.get_axis_label())
-        angle_axes.set_ylabel("Euler Angle (deg)")
-        angle_axes.set_title("Euler-Angle Direction Change vs Time")
-        rate_axes.set_xlabel(context.time_unit.get_axis_label())
-        rate_axes.set_ylabel("Euler Angle Rate (deg/s)")
-        rate_axes.set_title("Euler-Angle Rate vs Time")
-        empty_artists = (
-            angle_axes.text(
-                0.5,
-                0.5,
-                "",
-                ha="center",
-                va="center",
-                transform=angle_axes.transAxes,
+        figure, _axes = self._create_time_series_plot(
+            context,
+            rows=2,
+            columns=1,
+            axis_specs=(
+                TimeSeriesAxisSpec(
+                    "direction-angle",
+                    "Euler Angle (deg)",
+                    "Euler-Angle Direction Change vs Time",
+                ),
+                TimeSeriesAxisSpec(
+                    "direction-rate",
+                    "Euler Angle Rate (deg/s)",
+                    "Euler-Angle Rate vs Time",
+                ),
             ),
-            rate_axes.text(
-                0.5,
-                0.5,
-                "",
-                ha="center",
-                va="center",
-                transform=rate_axes.transAxes,
-            ),
-        )
-
-        self._figure = figure
-        self._cursor_artists = (
-            angle_axes.axvline(0.0, color=CURSOR_LINE_COLOR, linestyle="--"),
-            rate_axes.axvline(0.0, color=CURSOR_LINE_COLOR, linestyle="--"),
-        )
-        self._store_empty_artists = empty_artists
-        self._time_unit_divisor_s = context.time_unit.get_divisor_s()
-        self._configure_time_range(
-            (angle_axes, rate_axes),
-            (),
-            self._cursor_artists,
-            context.coverage[0],
-            self._time_unit_divisor_s,
+            empty_key_prefix="direction-empty",
         )
         self._apply_store_context(context)
         return self._present_figure(
@@ -171,20 +142,23 @@ class DirectionChangeView(OrbitTimeSeriesView):
                 )
             )
         self._store_artists = (tuple(angle_artists), tuple(rate_artists))
-        for axes, artists in zip(self._figure.axes, self._store_artists):
-            if artists:
-                axes.legend(loc="upper right")
+        for axis_index, axes in enumerate(self._figure.axes):
+            update_plot_legend(
+                axes,
+                f"direction-legend-{axis_index}",
+                location="upper right",
+            )
         if self._store_empty_artists is not None:
-            for empty_artist, artists in zip(
-                self._store_empty_artists, self._store_artists
-            ):
-                empty_artist.set_text(
+            for axis_index, artists in enumerate(self._store_artists):
+                update_empty_message(
+                    self._figure.axes[axis_index],
+                    f"direction-empty-{axis_index}",
                     store_empty_label(
                         context,
                         not_enough_samples=context.snapshot.sample_count < 2,
-                    )
+                    ),
+                    visible=not artists,
                 )
-                empty_artist.set_visible(not artists)
         if rescale_y:
             set_store_series_y_limits(
                 self._figure.axes[0],
@@ -207,7 +181,6 @@ class DirectionChangeView(OrbitTimeSeriesView):
         )
         set_shared_x_limits(tuple(self._figure.axes), limits)
         self.update(self._last_cursor_time_s)
-        style_axes(*self._figure.axes)
         self._request_store_view_redraw()
 
 
@@ -222,10 +195,6 @@ class DirectionChangeView(OrbitTimeSeriesView):
             rescale_y=False,
         )
 
-    def update(self, time_s: float) -> None:
-        """Move each cursor line to an absolute OEM time."""
-        super().update(time_s)
-
     def close(self) -> None:
         """Release the figure and cursor artists."""
         self._close_time_series_wx()
@@ -233,8 +202,6 @@ class DirectionChangeView(OrbitTimeSeriesView):
         self._store_query = None
         self._store_artists = ((), ())
         self._store_empty_artists = None
-        self._figure = None
-        self._cursor_artists = None
 
 
 __all__ = ["DirectionChangeView"]

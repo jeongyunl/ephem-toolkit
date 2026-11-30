@@ -13,8 +13,8 @@ from ... import cursor
 from ...matplotlib_helpers import create_figure, style_axes
 from ...time_range import ResolvedTimeRange
 from ..data_view_base import RangeLifecycleSupport, StoreViewContext
-from ..plotting import MAX_MATPLOTLIB_3D_DISPLAY_POINTS, decimate_indices
 from ..data_view_registry import DataViewSpecMixin
+from ..plot_sampling import MAX_MATPLOTLIB_3D_DISPLAY_POINTS
 
 CARTESIAN_COMPONENT_COUNT: int = 3
 """Number of Cartesian coordinates in a position vector."""

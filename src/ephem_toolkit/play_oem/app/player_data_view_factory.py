@@ -61,6 +61,7 @@ class PlayerViewFactoryMixin:
                 self.object_name,
                 oem_loaded=self._oem_loaded,
                 on_station_manager=self.workspace.select_ground_stations,
+                on_seek=lambda time_s: self.clock.seek(time_s),
                 selection_context=self._station_analysis_contexts[stack],
                 initial_range=self._resolved_plot_range(),
                 display_time_zone=self._display_time_zone,

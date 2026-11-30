@@ -8,6 +8,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 import wx
+from matplotlib.backend_bases import MouseButton, MouseEvent
 from matplotlib.figure import Figure
 
 from ephem_toolkit.play_oem.app.player_app_state import PlayerAppState
@@ -36,7 +37,10 @@ from ephem_toolkit.play_oem.views.ground_station import (
     GroundStationView,
     RangeProfileRenderer,
 )
-from ephem_toolkit.play_oem.views.plotting import StationProfileArtistBinding
+from ephem_toolkit.play_oem.views.plotting import (
+    TIME_SERIES_CURSOR_COLOR,
+    StationProfileArtistBinding,
+)
 from tests.ephem_toolkit.play_oem.cursor_helpers import make_store_context
 
 
@@ -259,6 +263,40 @@ def test_ground_station_view_dispatches_each_panel_mode(
     view.close()
 
 
+def test_ground_station_profile_uses_shared_click_to_seek_handler() -> None:
+    sought: list[float] = []
+    view = GroundStationView(
+        cast(Any, None),
+        "elevation-profile",
+        cast(Any, SimpleNamespace(t_start=100.0, t_end=200.0)),
+        [],
+        TimeUnit.MINUTES,
+        "Test object",
+        oem_loaded=True,
+        on_station_manager=lambda: None,
+        on_seek=sought.append,
+    )
+    renderer = view._create_renderer()
+
+    renderer._on_time_series_canvas_click(
+        cast(
+            MouseEvent,
+            SimpleNamespace(
+                button=MouseButton.LEFT,
+                inaxes=SimpleNamespace(
+                    _play_oem_seek_enabled=True,
+                    _play_oem_time_origin_s=100.0,
+                    _play_oem_time_divisor_s=60.0,
+                ),
+                xdata=1.5,
+            ),
+        )
+    )
+
+    assert sought == [190.0]
+    view.close()
+
+
 def test_ground_station_view_rejects_unknown_panel_mode() -> None:
     with pytest.raises(ValueError, match="unknown Ground Station panel mode"):
         GroundStationView(
@@ -364,6 +402,14 @@ def test_elevation_profile_builds_floating_controls_and_minimum_canvas() -> None
         frame.Show()
         app.Yield()
         assert isinstance(renderer, ElevationProfileRenderer)
+        assert renderer._cursor_artists is not None
+        playback_cursor = renderer._cursor_artists[0]
+        assert playback_cursor.get_color() == TIME_SERIES_CURSOR_COLOR
+        assert playback_cursor.get_linestyle() == "--"
+        assert playback_cursor.get_label() == "Playback"
+        assert playback_cursor.get_visible()
+        renderer.update(60.0)
+        assert tuple(playback_cursor.get_xdata()) == (1.0, 1.0)
         assert renderer._panel is panel
         assert renderer._settings_panel is not None
         assert renderer._status_panel is not None

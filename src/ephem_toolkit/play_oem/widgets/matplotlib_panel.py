@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from typing import Any
 
 import wx
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis
 from matplotlib.backend_bases import DrawEvent, RendererBase
@@ -15,6 +18,10 @@ from matplotlib.text import Text
 from matplotlib.transforms import Bbox
 
 from ..matplotlib_helpers import CANVAS_INSET_DIP
+from ..time_series_plot_controller import (
+    TimeSeriesPlotController,
+    TimeSeriesPlotElement,
+)
 
 MINIMUM_CONTENT_SCALE: float = 0.6
 """Smallest scale used for axes text and point markers on compact canvases."""
@@ -50,8 +57,64 @@ MINIMUM_PREFERRED_HEIGHT_FRACTION: float = 0.6
 """Fraction of the preferred canvas height used as its minimum."""
 
 
+def _figure_layout(figure: Figure) -> tuple[object, ...]:
+    """Return geometry and view limits relevant to a cached cursor background."""
+    return (
+        tuple(figure.bbox.bounds),
+        tuple((axes.get_xlim(), axes.get_ylim()) for axes in figure.axes),
+    )
+
+
+class _CursorBlitter:
+    """Refresh animated cursors over a cached background instead of a full draw."""
+
+    def __init__(self, canvas: FigureCanvasWxAgg) -> None:
+        self._canvas = canvas
+        self._animated: tuple[tuple[Axes, Line2D], ...] = ()
+        self._background: Any = None
+        self._layout: tuple[object, ...] | None = None
+
+    def capture(self) -> None:
+        """Cache the just-drawn figure without animated cursors, then draw them."""
+        figure = self._canvas.figure
+        self._background = None
+        if self._canvas.is_saving():
+            return
+        self._animated = tuple(
+            (axes, line)
+            for axes in figure.axes
+            for line in axes.lines
+            if line.get_animated()
+        )
+        if not self._animated:
+            return
+        self._background = self._canvas.copy_from_bbox(figure.bbox)
+        self._layout = _figure_layout(figure)
+        self._draw_animated()
+
+    def redraw(self) -> bool:
+        """Blit animated cursors when the cached figure layout is still valid."""
+        figure = self._canvas.figure
+        if self._background is None or _figure_layout(figure) != self._layout:
+            return False
+        self._canvas.restore_region(self._background)
+        self._draw_animated()
+        self._canvas.blit(figure.bbox)
+        return True
+
+    def clear(self) -> None:
+        """Release cached renderer and artist references."""
+        self._animated = ()
+        self._background = None
+        self._layout = None
+
+    def _draw_animated(self) -> None:
+        for axes, line in self._animated:
+            axes.draw_artist(line)
+
+
 class MatplotlibWxAggPanel(wx.Panel):
-    """Own a toolbar-free canvas and fit axes decorations within its bounds."""
+    """Own a figure canvas, its artists, and the shared axes layout."""
 
     def __init__(
         self,
@@ -85,6 +148,7 @@ class MatplotlibWxAggPanel(wx.Panel):
         self._responsive_font_sizes: dict[Text, float] = {}
         self._responsive_marker_sizes: dict[Line2D, float] = {}
         self._preparing_initial_layout = False
+        self._figure_released = False
         figure.set_layout_engine(None)
 
         scale_factor = float(self.GetDPIScaleFactor())
@@ -130,7 +194,10 @@ class MatplotlibWxAggPanel(wx.Panel):
         self._canvas_host.Bind(wx.EVT_SIZE, self._on_canvas_host_size)
         self.Bind(wx.EVT_MOUSEWHEEL, self._on_mousewheel)
         self.canvas.Bind(wx.EVT_SIZE, self._on_canvas_size)
-        self.canvas.mpl_connect("draw_event", self._on_canvas_draw)
+        self._draw_event_connection_id = self.canvas.mpl_connect(
+            "draw_event", self._on_canvas_draw
+        )
+        self.Bind(wx.EVT_WINDOW_DESTROY, self._on_window_destroy)
 
     @property
     def preferred_size(self) -> wx.Size:
@@ -155,6 +222,16 @@ class MatplotlibWxAggPanel(wx.Panel):
         self.SetMinSize(panel_minimum)
 
     def _on_mousewheel(self, event: wx.MouseEvent) -> None:
+        event.Skip()
+
+    def _on_window_destroy(self, event: wx.WindowDestroyEvent) -> None:
+        if event.GetWindow() is self and not self._figure_released:
+            self._figure_released = True
+            self.canvas.mpl_disconnect(self._draw_event_connection_id)
+            controller = getattr(self.figure, "_play_oem_time_series_controller", None)
+            if isinstance(controller, TimeSeriesPlotController):
+                controller.release()
+            self.figure.clear()
         event.Skip()
 
     def _on_canvas_host_size(self, event: wx.SizeEvent) -> None:
@@ -292,7 +369,6 @@ class MatplotlibWxAggPanel(wx.Panel):
                     line.set_markersize(size)
                     changed = True
         return changed
-
     def _fit_axis_labels(self, renderer: RendererBase) -> bool:
         """Fit decorations within the figure for single- or multi-axes plots."""
         axes_list = self.figure.axes
@@ -642,3 +718,63 @@ def _fit_canvas_bounds(
     x = inset + (available_width - width) // 2
     y = top_offset + inset + (available_height - height) // 2
     return x, y, width, height
+
+
+class TimeSeriesMatplotlibWxAggPanel(MatplotlibWxAggPanel):
+    """Matplotlib panel with a keyed, multi-axes plot-element controller."""
+
+    def __init__(
+        self,
+        parent: wx.Window,
+        figure: Figure,
+        *,
+        preserve_aspect_ratio: bool = False,
+        minimum_canvas_size: tuple[int, int] | None = None,
+        canvas_inset_dip: int = CANVAS_INSET_DIP,
+        scale_axis_text_on_resize: bool = False,
+        scale_markers_on_resize: bool = True,
+        fit_axis_labels_on_resize: bool = True,
+    ) -> None:
+        super().__init__(
+            parent,
+            figure,
+            preserve_aspect_ratio=preserve_aspect_ratio,
+            minimum_canvas_size=minimum_canvas_size,
+            canvas_inset_dip=canvas_inset_dip,
+            scale_axis_text_on_resize=scale_axis_text_on_resize,
+            scale_markers_on_resize=scale_markers_on_resize,
+            fit_axis_labels_on_resize=fit_axis_labels_on_resize,
+        )
+        self.plot_controller: TimeSeriesPlotController = (
+            TimeSeriesPlotController.for_figure(figure)
+        )
+        self._cursor_blitter = _CursorBlitter(self.canvas)
+        self._cursor_blitter_connection_id = self.canvas.mpl_connect(
+            "draw_event",
+            self._capture_animated_cursors,
+        )
+
+    def update_plot_elements(
+        self, elements: Sequence[TimeSeriesPlotElement]
+    ) -> dict[str, Artist]:
+        """Create or update declared plot elements without touching other keys."""
+        return self.plot_controller.update(elements)
+
+    def sync_plot_elements(
+        self, elements: Sequence[TimeSeriesPlotElement]
+    ) -> dict[str, Artist]:
+        """Make the declared elements the complete plot content."""
+        return self.plot_controller.sync(elements)
+
+    def redraw_animated_cursors(self) -> bool:
+        """Redraw animated cursor artists without rendering the full figure."""
+        return self._cursor_blitter.redraw()
+
+    def _capture_animated_cursors(self, _event: DrawEvent) -> None:
+        self._cursor_blitter.capture()
+
+    def _on_window_destroy(self, event: wx.WindowDestroyEvent) -> None:
+        if event.GetWindow() is self:
+            self.canvas.mpl_disconnect(self._cursor_blitter_connection_id)
+            self._cursor_blitter.clear()
+        super()._on_window_destroy(event)

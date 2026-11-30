@@ -47,8 +47,9 @@ backends. OEM parsing and derived-store scheduling remain outside this document.
 | `StoreViewBinding` | Store-tier subscriptions and rebinding. |
 | `StoreSeriesPlotView` | Shared 2D store/range/cursor lifecycle. |
 | `StoreTimeSeriesView` | Elapsed-time-axis conversion and seek metadata. |
-| `OrbitTimeSeriesView` | Shared public base for standard 2D views and wx presentation. |
-| `TimeSeriesWxPanelMixin` | wx panel, canvas, status, legend, and click-to-seek support. |
+| `TimeSeriesDataView` | Shared 2D figure/axes construction, playback cursors, click-to-seek, and wx-panel lifecycle. |
+| `OrbitTimeSeriesView` | Standard orbit-view metadata and floating status/legend. |
+| `TimeSeriesWxPanelMixin` | Reusable wx panel, canvas, floating controls, and callback lifecycle. |
 | `GroundStationAnalysisMixin` | Station selection and station-store support. |
 | `PlayerViewFactoryMixin` | Construct standard and station views. |
 | `Player3dViewFactoryMixin` | Construct 3D backend implementations. |
@@ -106,19 +107,25 @@ resources. The panel host remains owned by panel management.
 
 ## 2D time-series design
 
-Standard orbit/diagnostic classes inherit `OrbitTimeSeriesView`, which combines:
+Standard orbit/diagnostic classes inherit `OrbitTimeSeriesView`, which extends
+`TimeSeriesDataView`. The shared time-series base combines:
 
-- `DataViewSpecMixin` metadata.
 - `TimeSeriesWxPanelMixin` native wx presentation.
 - `StoreTimeSeriesView` elapsed-time/range/cursor support.
+- Common figure sizing, subplot creation, axes styling, empty states, and cursor
+  initialization.
 
-The public module owns figure topology, labels, store query columns, artists, rescaling, empty
-states, non-store series support, and status formatting. The shared base owns store binding, range
-state, cursor placement, seek metadata, wx embedding, legends, and status surfaces.
+Each view module owns its axis specifications, store query columns, artist
+bindings, rescaling, and data-specific updates. `TimeSeriesDataView` owns
+click-to-seek for every 2D time-series canvas. `OrbitTimeSeriesView` adds the
+standard floating legend and status surface. Ground Station profile renderers
+reuse `TimeSeriesDataView` while retaining their specialized controls and
+station status; they use the same click-to-seek and playback-cursor paths as
+the standard orbit/diagnostic views.
 
 Axes carry `_play_oem_seek_enabled`, `_play_oem_time_origin_s`, and
-`_play_oem_time_divisor_s`. Panel seek handling rejects toolbar modes, right clicks, missing
-coordinates, and axes explicitly marked non-seekable.
+`_play_oem_time_divisor_s`. Shared time-series seek handling rejects right
+clicks, missing coordinates or metadata, and axes explicitly marked non-seekable.
 
 ## Store and range ownership
 

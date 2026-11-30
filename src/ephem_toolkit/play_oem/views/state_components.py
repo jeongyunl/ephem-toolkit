@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from typing import cast
+from collections.abc import Callable
 
-import numpy as np
 import wx
 from matplotlib.artist import Artist
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.text import Text
 
-from ..matplotlib_helpers import create_figure, style_axes
 from ..time_range import ResolvedTimeRange
 from .data_view_base import (
     StoreViewContext,
@@ -19,18 +17,18 @@ from .data_view_base import (
     store_empty_label,
 )
 from .orbit_time_series import OrbitTimeSeriesView
+from .plot_artist_bindings import StoreArtistBinding
 from .plotting import (
-    StoreArtistBinding,
+    TimeSeriesAxisSpec,
     set_shared_x_limits,
     time_bounds_to_axis,
+    update_empty_message,
+    update_plot_axes,
+    update_plot_suptitle,
 )
 
 CARTESIAN_COMPONENT_COUNT: int = 3
 """Number of Cartesian position or velocity components."""
-CURSOR_LINE_COLOR: str = "tab:red"
-"""Color used for the playback cursor lines."""
-FIGURE_SIZE_INCHES: tuple[float, float] = (10.0, 8.0)
-"""Default state-components figure size in inches."""
 MAX_STATE_COMPONENT_DISPLAY_POINTS_PER_SEGMENT: int = 500
 """Display-point cap for each state-component line."""
 STATE_COMPONENT_COLUMN_COUNT: int = 2
@@ -55,7 +53,7 @@ class StateComponentsView(OrbitTimeSeriesView):
         frame_context: str,
         *,
         panel: wx.Window | None = None,
-        on_seek: object = None,
+        on_seek: Callable[[float], None] | None = None,
     ) -> None:
         """Create a state-components view for one frame context.
 
@@ -78,62 +76,46 @@ class StateComponentsView(OrbitTimeSeriesView):
         """Build from raw state columns."""
         if self._figure is not None:
             raise RuntimeError("state-components view has already been built")
-        figure = create_figure(FIGURE_SIZE_INCHES, constrained_layout=False)
-        axes_array = cast(
-            np.ndarray,
-            figure.subplots(
-                CARTESIAN_COMPONENT_COUNT,
-                STATE_COMPONENT_COLUMN_COUNT,
-                sharex=True,
-            ),
+        specs = tuple(
+            spec
+            for component in ("X", "Y", "Z")
+            for spec in (
+                TimeSeriesAxisSpec(
+                    f"state-position-{component}",
+                    f"{component} (km)",
+                ),
+                TimeSeriesAxisSpec(
+                    f"state-velocity-{component}",
+                    f"V{component} (km/s)",
+                ),
+            )
         )
-        cursor_artists: list[Line2D] = []
-        empty_artists: list[Text] = []
-        component_columns = ((1, 4), (2, 5), (3, 6))
-        for row, (position_column, velocity_column) in enumerate(component_columns):
-            position_axes = axes_array[row, 0]
-            velocity_axes = axes_array[row, 1]
-            component = ("X", "Y", "Z")[row]
-            position_axes.set_ylabel(f"{component} (km)")
-            velocity_axes.set_ylabel(f"V{component} (km/s)")
-            position_axes.grid(True)
-            velocity_axes.grid(True)
-            for axes in (position_axes, velocity_axes):
-                empty_artists.append(
-                    axes.text(
-                        0.5,
-                        0.5,
-                        "",
-                        ha="center",
-                        va="center",
-                        transform=axes.transAxes,
-                    )
-                )
-                cursor_artists.append(
-                    axes.axvline(
-                        0.0,
-                        color=CURSOR_LINE_COLOR,
-                        linestyle="--",
-                        animated=True,
-                    )
-                )
-        axes_array[0, 0].set_title("Position")
-        axes_array[0, 1].set_title("Velocity")
-        axes_array[2, 0].set_xlabel(context.time_unit.get_axis_label())
-        axes_array[2, 1].set_xlabel(context.time_unit.get_axis_label())
-        figure.suptitle(f"State Components | {self._frame_context}", fontsize=12)
+        figure, axes = self._create_time_series_plot(
+            context,
+            rows=CARTESIAN_COMPONENT_COUNT,
+            columns=STATE_COMPONENT_COLUMN_COUNT,
+            axis_specs=specs,
+            empty_key_prefix="state-empty",
+            animated_cursors=True,
+        )
+        update_plot_axes(
+            axes[0],
+            "state-position-title",
+            title="Position",
+            style=False,
+        )
+        update_plot_axes(
+            axes[1],
+            "state-velocity-title",
+            title="Velocity",
+            style=False,
+        )
+        update_plot_suptitle(
+            axes[0],
+            "state-components-suptitle",
+            f"State Components | {self._frame_context}",
+        )
 
-        self._figure = figure
-        self._cursor_artists = tuple(cursor_artists)
-        self._store_empty_artists = tuple(empty_artists)
-        self._time_unit_divisor_s = context.time_unit.get_divisor_s()
-        self._configure_time_range(
-            tuple(axes_array.flat),
-            (),
-            self._cursor_artists,
-            context.coverage[0],
-            self._time_unit_divisor_s,
-        )
         self._apply_store_context(context)
         return self._present_figure(
             figure,
@@ -175,11 +157,13 @@ class StateComponentsView(OrbitTimeSeriesView):
                 set_raw_state_y_limits(axes, context.snapshot, column, scale_y=0.001)
         self._store_artists = tuple(artists_by_axis)
         if self._store_empty_artists is not None:
-            for empty_artist, artists in zip(
-                self._store_empty_artists, self._store_artists
-            ):
-                empty_artist.set_text(store_empty_label(context))
-                empty_artist.set_visible(not artists)
+            for axis_index, artists in enumerate(self._store_artists):
+                update_empty_message(
+                    self._figure.axes[axis_index],
+                    f"state-empty-{axis_index}",
+                    store_empty_label(context),
+                    visible=not artists,
+                )
 
         limits = time_bounds_to_axis(
             context.plot_range,
@@ -189,7 +173,6 @@ class StateComponentsView(OrbitTimeSeriesView):
         )
         set_shared_x_limits(tuple(self._figure.axes), limits)
         self.update(self._last_cursor_time_s)
-        style_axes(*self._figure.axes)
         self._request_store_view_redraw()
 
 
@@ -204,21 +187,6 @@ class StateComponentsView(OrbitTimeSeriesView):
             rescale_y=False,
         )
 
-    def update(self, time_s: float) -> None:
-        """Move every component cursor to an absolute OEM time.
-
-        Parameters
-        ----------
-        time_s : float
-            Absolute OEM time in TT seconds since J2000.
-
-        Raises
-        ------
-        RuntimeError
-            If this view has not been built.
-        """
-        super().update(time_s)
-
     def close(self) -> None:
         """Release the figure and cursor artists."""
         self._close_time_series_wx()
@@ -226,8 +194,6 @@ class StateComponentsView(OrbitTimeSeriesView):
         self._store_context = None
         self._store_artists = ((), (), (), (), (), ())
         self._store_empty_artists = None
-        self._figure = None
-        self._cursor_artists = None
 
 
 __all__ = ["StateComponentsView"]

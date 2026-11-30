@@ -46,6 +46,7 @@ def test_rtn_view_matches_plot_oem_series_and_updates_all_cursors() -> None:
             "Normal Delta (km)",
         ]
         assert figure.axes[-1].get_xlabel() == "Time from Start (minutes)"
+        assert all(artist.get_animated() for artist in view.cursor_artists)
         np.testing.assert_allclose(
             orbit_series.rtn_elapsed_time, plot_series.rtn_elapsed_time
         )
@@ -53,9 +54,11 @@ def test_rtn_view_matches_plot_oem_series_and_updates_all_cursors() -> None:
         for component, axes in enumerate(figure.axes):
             assert axes.patches or axes.lines
 
+        assert view.consume_cursor_only_update() is False
         view.update(160.0)
         for axes in figure.axes:
             np.testing.assert_allclose(axes.lines[-1].get_xdata(), [1.0, 1.0])
+        assert view.consume_cursor_only_update() is True
     finally:
         view.close()
 

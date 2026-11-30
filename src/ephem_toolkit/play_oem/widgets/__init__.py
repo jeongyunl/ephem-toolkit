@@ -1,9 +1,13 @@
 """Reusable custom controls for the play-oem interface."""
 
+from ..time_series_plot_controller import (
+    TimeSeriesPlotController,
+    TimeSeriesPlotElement,
+)
 from .floating_matplotlib_legend import FloatingMatplotlibLegend
 from .floating_panel import FloatingPanel, PanelCorner, PanelInteraction
 from .highlighted_splitter import HighlightedSplitterWindow
-from .matplotlib_panel import MatplotlibWxAggPanel
+from .matplotlib_panel import MatplotlibWxAggPanel, TimeSeriesMatplotlibWxAggPanel
 from .playback_time_scrubber import (
     DEFAULT_CHEVRON_HEIGHT,
     DEFAULT_CHEVRON_WIDTH,
@@ -34,4 +38,7 @@ __all__ = [
     "PanelInteraction",
     "HighlightedSplitterWindow",
     "MatplotlibWxAggPanel",
+    "TimeSeriesMatplotlibWxAggPanel",
+    "TimeSeriesPlotController",
+    "TimeSeriesPlotElement",
 ]

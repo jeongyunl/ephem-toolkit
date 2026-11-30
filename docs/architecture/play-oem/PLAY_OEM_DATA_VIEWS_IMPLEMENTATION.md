@@ -13,8 +13,11 @@ src/ephem_toolkit/play_oem/
     data_view_base.py
     data_view_registry.py
     orbit_time_series.py
+    time_series_view.py
     time_series_support.py
     plotting.py
+    plot_artist_bindings.py
+    plot_sampling.py
     speed_altitude.py
     state_components.py
     rtn.py
@@ -153,9 +156,10 @@ presentation state.
 
 ### wx presentation
 
-`OrbitTimeSeriesView._present_figure()` records the Figure and axes, applies time-axis metadata,
-creates `MatplotlibWxAggPanel`, creates status/legend floating panels, registers click-to-seek, and
-performs an initial cursor/status update. Without a wx parent it returns the Figure.
+`TimeSeriesDataView` creates and records the Figure and axes, initializes shared time-series
+styling, cursors, and empty states, and embeds the Figure in `MatplotlibWxAggPanel`.
+`OrbitTimeSeriesView._present_figure()` adds status/legend floating panels, registers click-to-seek,
+and performs an initial cursor/status update. Without a wx parent it returns the Figure.
 
 ## Specialized implementations
 

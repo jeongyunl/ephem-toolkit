@@ -31,8 +31,9 @@ No whole-history prepared batch or duplicate data owner is part of the shipped p
 ## 3. Data-view implementation
 
 Public view classes are canonical implementations in `src/ephem_toolkit/play_oem/views/`. Standard
-2D orbit/diagnostic views inherit `OrbitTimeSeriesView`, which combines store/range support,
-elapsed-time conversion, wx presentation, status, and legends.
+2D orbit/diagnostic views inherit `OrbitTimeSeriesView`, which builds on `TimeSeriesDataView` for
+shared figure/axes setup, store/range support, and elapsed-time conversion; it adds wx status,
+legend, and click-to-seek presentation.
 
 All view categories implement the same lifecycle:
 
@@ -142,6 +143,9 @@ src/ephem_toolkit/play_oem/
     ground_station.py
     ground_station_passes.py
     plotting.py
+    plot_artist_bindings.py
+    plot_sampling.py
+    time_series_view.py
     time_series_support.py
     trajectory3d/
 ```

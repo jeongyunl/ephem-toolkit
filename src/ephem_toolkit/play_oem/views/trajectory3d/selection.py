@@ -9,7 +9,7 @@ import numpy as np
 
 from ... import cursor
 from .. import data_view_base
-from ..plotting import MAX_MATPLOTLIB_3D_DISPLAY_POINTS, decimate_indices
+from ..plot_sampling import MAX_MATPLOTLIB_3D_DISPLAY_POINTS, decimate_indices
 
 
 def select_segmented_positions(

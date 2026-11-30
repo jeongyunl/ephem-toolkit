@@ -6,26 +6,29 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import wx
+from matplotlib.artist import Artist
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
 from matplotlib.figure import Figure
 
 from ..data_view_panel import DATA_VIEW_PANEL_MIN_SIZE
 from ..widgets import (
     FloatingPanel,
-    MatplotlibWxAggPanel,
     PanelCorner,
     PanelInteraction,
+    TimeSeriesMatplotlibWxAggPanel,
+    TimeSeriesPlotController,
+    TimeSeriesPlotElement,
 )
 from .compact_controls import compact_controls
 
 
 class TimeSeriesWxPanelMixin:
-    """Own native wx embedding and floating-panel lifecycle for time-series data_views."""
+    """Own wx embedding and floating controls for time-series data views."""
 
     def _initialize_time_series_wx(self) -> None:
         """Initialize wx-owned fields before constructing a time-series panel."""
         self._time_series_panel: wx.Panel | None = None
-        self._time_series_plot_panel: MatplotlibWxAggPanel | None = None
+        self._time_series_plot_panel: TimeSeriesMatplotlibWxAggPanel | None = None
         self._time_series_canvas: FigureCanvasWxAgg | None = None
         self._time_series_figure: Figure | None = None
         self._time_series_status_panel: FloatingPanel | None = None
@@ -40,25 +43,27 @@ class TimeSeriesWxPanelMixin:
         *,
         name: str | None = None,
         preserve_aspect_ratio: bool = False,
+        minimum_canvas_size: tuple[int, int] = DATA_VIEW_PANEL_MIN_SIZE,
     ) -> wx.Panel:
         """Create a minimum-size-aware native panel with a direct Matplotlib canvas."""
         if self._time_series_panel is not None:
             raise RuntimeError("time-series wx panel has already been created")
 
+        minimum_size = tuple(minimum_canvas_size)
         panel = wx.Panel(parent, wx.ID_ANY)
         panel.SetWindowVariant(wx.WINDOW_VARIANT_SMALL)
         if name is not None:
             panel.SetName(name)
-        panel.SetMinSize(panel.FromDIP(wx.Size(*DATA_VIEW_PANEL_MIN_SIZE)))
+        panel.SetMinSize(panel.FromDIP(wx.Size(*minimum_size)))
 
-        plot_panel = MatplotlibWxAggPanel(
+        plot_panel = TimeSeriesMatplotlibWxAggPanel(
             panel,
             figure,
             preserve_aspect_ratio=preserve_aspect_ratio,
-            minimum_canvas_size=DATA_VIEW_PANEL_MIN_SIZE,
+            minimum_canvas_size=minimum_size,
         )
         canvas = plot_panel.canvas
-        canvas.SetMinSize(canvas.FromDIP(wx.Size(*DATA_VIEW_PANEL_MIN_SIZE)))
+        canvas.SetMinSize(canvas.FromDIP(wx.Size(*minimum_size)))
 
         root = wx.BoxSizer(wx.VERTICAL)
         root.Add(plot_panel, 1, wx.EXPAND)
@@ -69,6 +74,27 @@ class TimeSeriesWxPanelMixin:
         self._time_series_canvas = canvas
         self._time_series_figure = figure
         return panel
+
+    def _redraw_time_series_cursor(self) -> None:
+        """Redraw the active cursor through the time-series panel's canvas."""
+        canvas = self._time_series_canvas
+        if canvas is None:
+            return
+        plot_panel = self._time_series_plot_panel
+        if plot_panel is not None and plot_panel.redraw_animated_cursors():
+            return
+        canvas.draw_idle()
+
+    def _update_time_series_plot_elements(
+        self,
+        figure: Figure,
+        elements: Sequence[TimeSeriesPlotElement],
+    ) -> dict[str, Artist]:
+        """Route declarative element updates through the owning plot panel."""
+        plot_panel = getattr(self, "_time_series_plot_panel", None)
+        if plot_panel is not None and plot_panel.figure is figure:
+            return plot_panel.update_plot_elements(elements)
+        return TimeSeriesPlotController.for_figure(figure).update(elements)
 
     def _create_time_series_floating_panel(
         self,

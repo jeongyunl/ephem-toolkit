@@ -31,10 +31,9 @@ import ephem_toolkit.core.wgs as wgs
 from ... import cursor
 from ...time_range import ResolvedTimeRange
 from ..data_view_base import RangeLifecycleSupport, StoreViewContext
-from ..plotting import MAX_MATPLOTLIB_3D_DISPLAY_POINTS
 from ..data_view_registry import DataViewSpecMixin
+from ..plot_sampling import MAX_MATPLOTLIB_3D_DISPLAY_POINTS
 from .selection import VTKBackendUnavailableError
-from .selection import select_segmented_positions
 
 EARTH_COLOR_RGB: tuple[float, float, float] = (0.12, 0.32, 0.62)
 """Color of the WGS84 Earth."""

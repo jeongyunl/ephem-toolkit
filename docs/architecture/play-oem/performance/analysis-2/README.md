@@ -109,7 +109,7 @@ Status: **effective**
 
 Shared implementation:
 
-- [StoreArtistBinding](../../../../../src/ephem_toolkit/play_oem/views/plotting.py)
+- [StoreArtistBinding](../../../../../src/ephem_toolkit/play_oem/views/plot_artist_bindings.py)
   now owns one-axis artist synchronization for store-derived series,
   raw-state components, and arbitrary point-pair views.
 - Speed/Altitude, distance, state components, angular velocity, RTN, and

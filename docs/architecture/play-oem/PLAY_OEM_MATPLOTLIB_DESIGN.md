@@ -36,11 +36,10 @@ The shared design must fit three patterns:
 
 1. **Migrated orbit/diagnostic time-series views.** `angular_velocity.py`,
    `direction_change.py`, `distance.py`, `rtn.py`, `speed_altitude.py`, and
-   `state_components.py` expose canonical public view implementations. Each class
-   combines its public metadata and figure/store/wx behavior while inheriting
-   `OrbitTimeSeriesView` for `StoreTimeSeriesView`, `TimeSeriesWxPanelMixin`,
-   expanded live status, floating legends, minimum-size canvas behavior, and
-   explicit seek metadata.
+   `state_components.py` expose canonical public view implementations. They
+   inherit `OrbitTimeSeriesView`, which builds on `TimeSeriesDataView` for shared
+   figure/axes setup, store/range behavior, and wx embedding. Orbit views add the
+   floating status, legend, and click-to-seek presentation.
 2. **Views that own their wx layout.** `ground_station.py` owns unified
    profile/status/access renderers; `ground_station_passes.py` owns Pass List
    and Sky panels. These build native wx panels
@@ -51,9 +50,10 @@ The shared design must fit three patterns:
    bounds and converts physical pixels to wx logical pixels using the DPI
    scale.
 
-The existing data/artist helpers in `views/plotting.py` are a separate layer:
-`SegmentedPlotHistory`, segmentation, decimation, sample bounds, time-range
-conversion, and shared x limits. Keep these out of the wx widget and preserve
+Plot support is separated by responsibility: `views/plotting.py` contains
+controller-backed axes and decoration helpers, `views/plot_artist_bindings.py`
+contains reusable store/profile artists, and `views/plot_sampling.py` contains
+display sampling and decimation. Keep these out of the wx widget and preserve
 their established behavior.
 
 ## Store and artist binding abstractions
@@ -203,7 +203,10 @@ responsive text/marker scaling:
 
 - Inputs: parent and figure, with optional aspect, minimum-size, inset, and
   responsive-scaling settings.
-- Owns a toolbar-free `FigureCanvasWxAgg` and exposes its `figure` and `canvas`.
+- Adopts the supplied figure and owns its complete lifecycle through a
+  toolbar-free `FigureCanvasWxAgg`. Destroying the panel disconnects its draw
+  callback and clears the figure and its axes.
+- Exposes its adopted `figure` and `canvas`.
 - Disables any figure layout engine and sets all subplot margins and inter-axes
   spacing before the first draw. Resize-time decoration fitting remains owned
   by this panel.
@@ -216,9 +219,8 @@ responsive text/marker scaling:
   tick labels, and axis labels for single- and multi-axes figures. It starts
   with a fixed 1-inch left gutter to align y-axes across embedded views and a
   0.5% right margin, then expands margins only as needed to fit decorations on
-  all four canvas edges. The panel disables the figure layout engine before
-  applying its margins and inter-axes spacing. Disable fitting only for
-  figures with other custom layout management.
+  all four canvas edges. Disable fitting only for figures with other custom
+  layout management.
 - `scale_markers_on_resize` defaults to enabled and scales plotted markers and
   tick marks on compact canvases. `scale_axis_text_on_resize` remains opt-in so
   views keep their authored typography. Both settings can be overridden
@@ -227,15 +229,31 @@ responsive text/marker scaling:
   preferred figure height, whichever is greater. When aspect preservation is
   enabled, the minimum dimensions are paired to the figure aspect. Renderer
   pixels are converted to wx logical dimensions at this boundary. An explicit
-  minimum-size override is reserved for exceptional cases. The data-view panel's
+  minimum-size override is reserved for exceptional cases. The data-view
   scroller remains responsible for content that exceeds its viewport.
 
+`TimeSeriesMatplotlibWxAggPanel` specializes this shell for 2D time-axis plots.
+It exposes a `TimeSeriesPlotController` that creates, updates, and removes
+keyed plot elements across any number of axes, including lines and markers,
+paths and polygons, scatter collections, text and annotations, titles and
+labels, ticks, grids, legends, limits, and colorbars. Time-series views supply
+data and style specifications; the controller owns the corresponding
+Matplotlib artists. Store-backed segmented series and Ground Station profile
+segments reuse their artists across data refreshes. Ground Track, polar, and
+3D views retain their specialized renderers.
+
 Data views keep returning a `Figure` or a wx window. Standard time-series and
-Ground Track views embed the figure in `MatplotlibWxAggPanel`; the app panel host
-retains redraw throttling, cursor blitting, mouse-wheel routing, sizing, and
-visibility behavior. Specialized station panels can own their surrounding wx
-controls while using the same canvas wrapper. The wrapper does not add a
-Matplotlib navigation toolbar.
+Ground Station profile views embed the figure in
+`TimeSeriesMatplotlibWxAggPanel`; custom plots use `MatplotlibWxAggPanel` or
+their specialized path. The app panel host retains redraw throttling, cursor
+blitting, mouse-wheel routing, sizing, and visibility behavior. The wrapper
+does not add a Matplotlib navigation toolbar.
+
+Create time-series figures with `create_time_series_figure(rows, columns)`.
+It derives a consistent figure size from the subplot topology and disables
+Matplotlib's layout engine so the embedding panel can own subplot geometry.
+Views retain their data, labels, and axis arrangement; shared axes styling and
+responsive layout are applied by the controller and panel.
 
 ### `FloatingMatplotlibLegend`
 
@@ -252,27 +270,31 @@ legends. `style_axes` continues to style existing axes legends in place.
 
 ### Call-site shape
 
-The API removes backend and styling boilerplate while leaving the plot
-definition in each view:
+Views retain data selection and axis topology while submitting plot elements as
+keyed specifications:
 
 ```python
-figure = create_figure(FIGURE_SIZE_INCHES)
+figure = create_time_series_figure(2, 1)
 axes = figure.subplots(2, 1, sharex=True)
-style_axes(*axes)
+plot.update_plot_elements(
+    (
+        TimeSeriesPlotElement("position", axes[0], "line", (times, positions)),
+        TimeSeriesPlotElement("velocity", axes[1], "line", (times, velocities)),
+    )
+)
 ```
 
-A wx-owned view embeds that figure without constructing its own backend canvas:
+A wx-owned view uses the specialized panel for all time-axis presentation:
 
 ```python
-plot = MatplotlibWxAggPanel(parent, figure)
+plot = TimeSeriesMatplotlibWxAggPanel(parent, figure)
 sizer.Add(plot, 1, wx.EXPAND)
 self._canvas = plot.canvas
 ```
 
-This replaces repeated `FigureCanvasWxAgg` construction, canvas sizer
-insertion, and shared layout setup. Direct backend construction should remain
-inside the wrapper, Ground Track's specialized map/legend path where required,
-and backend-specific tests.
+The panel handles artist creation, updates, removal, shared styling, and canvas
+layout. Direct backend construction should remain inside the wrapper, Ground
+Track's specialized map/legend path where required, and backend-specific tests.
 
 ## Proposed visual standard
 
@@ -352,9 +374,9 @@ to the same figure.
 
 ## Migration boundaries
 
-1. Standard data views use `create_figure` and `style_axes`; their axes count,
-   grid topology, labels, projections, artists, and data behavior remain
-   view-specific.
+1. Standard time-series views use `TimeSeriesDataView` for shared figure
+   construction and axis initialization; each view retains its axes topology,
+   labels, and data behavior.
 2. The view-panel attachment boundary passes one `MatplotlibWxAggPanel` to
    `DataViewPanelHost`; redraw, blit, event, natural-height, and scroller behavior
    remain in the host.
@@ -363,9 +385,9 @@ to the same figure.
 4. Ground Track remains specialized: its map canvas/custom navigation controls keep
    their dedicated path, while its floating legend uses
    `FloatingMatplotlibLegend`.
-5. Existing sample/artist helpers and their tested contracts remain in
-   `views/plotting.py`; no numerical plotting behavior was moved into the wx
-   widget.
+5. Sampling and artist-binding helpers retain their tested contracts in
+   `views/plot_sampling.py` and `views/plot_artist_bindings.py`; no numerical
+   plotting behavior was moved into the wx widget.
 
 ## Verification and acceptance
 

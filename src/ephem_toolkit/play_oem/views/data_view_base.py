@@ -34,12 +34,17 @@ from ..oem_data_store import (
 from ..station_access import LookAngleProfile, StationAccess
 from ..station_analysis import StationAnalysisContext, StationAnalysisSelection
 from ..time_range import ResolvedTimeRange, validate_coverage
+from ..time_series_plot_controller import (
+    TimeSeriesPlotController,
+    TimeSeriesPlotElement,
+)
 from ..time_snapping import TimeSamplingPolicy
 from ..time_unit import TimeUnit
+from .plot_sampling import MAX_DISPLAY_POINTS_PER_SEGMENT
 from .plotting import (
-    MAX_DISPLAY_POINTS_PER_SEGMENT,
     set_shared_x_limits,
     time_bounds_to_axis,
+    update_time_cursor,
 )
 
 if TYPE_CHECKING:
@@ -719,7 +724,16 @@ def set_store_series_y_limits(
     if lower == float("inf"):
         return
     padding = max((upper - lower) * 0.05, abs(upper) * 0.005, 0.001)
-    axes.set_ylim(lower - padding, upper + padding)
+    TimeSeriesPlotController.for_figure(axes.figure).update(
+        (
+            TimeSeriesPlotElement(
+                f"time-series-ylim-{axes.figure.axes.index(axes)}",
+                axes,
+                "ylim",
+                (lower - padding, upper + padding),
+            ),
+        )
+    )
 
 
 def set_raw_state_y_limits(
@@ -735,7 +749,16 @@ def set_raw_state_y_limits(
     lower = float(np.min(values)) * scale_y
     upper = float(np.max(values)) * scale_y
     padding = max((upper - lower) * 0.05, abs(upper) * 0.005, 0.001)
-    axes.set_ylim(lower - padding, upper + padding)
+    TimeSeriesPlotController.for_figure(axes.figure).update(
+        (
+            TimeSeriesPlotElement(
+                f"time-series-ylim-{axes.figure.axes.index(axes)}",
+                axes,
+                "ylim",
+                (lower - padding, upper + padding),
+            ),
+        )
+    )
 
 
 class RangeLifecycleSupport:
@@ -865,8 +888,20 @@ class TimeRangeSupport(RangeLifecycleSupport):
 
     def restore_full_y_limits(self) -> None:
         """Restore build-time full-history Y bounds without changing shared X."""
-        for axis, limits in zip(self._range_axes, self._full_y_limits):
-            axis.set_ylim(*limits)
+        if self._range_axes:
+            TimeSeriesPlotController.for_figure(
+                self._range_axes[0].figure
+            ).update(
+                tuple(
+                    TimeSeriesPlotElement(
+                        f"time-series-ylim-{axis.figure.axes.index(axis)}",
+                        axis,
+                        "ylim",
+                        limits,
+                    )
+                    for axis, limits in zip(self._range_axes, self._full_y_limits)
+                )
+            )
 
     def _close_time_range(self) -> None:
         for axis, callback_id in getattr(self, "_range_xlim_callbacks", ()):
@@ -881,8 +916,10 @@ class TimeRangeSupport(RangeLifecycleSupport):
             self._range_bounds is not None
             and self._range_bounds.start_s <= time_s <= self._range_bounds.end_s
         )
-        for cursor in self._range_cursors:
-            cursor.set_visible(visible)
+        for axis, cursor in zip(self._range_axes, self._range_cursors):
+            x_values = cursor.get_xdata()
+            x_value = float(x_values[0]) if len(x_values) else 0.0
+            update_time_cursor(axis, x_value, visible=visible)
 
 
 class StoreSeriesPlotView(TimeRangeSupport):
@@ -942,7 +979,17 @@ class StoreSeriesPlotView(TimeRangeSupport):
             else tuple(axis_indexes)
         )
         for index in indexes:
-            self._figure.axes[index].set_xlabel(context.time_unit.get_axis_label())
+            axis = self._figure.axes[index]
+            TimeSeriesPlotController.for_figure(self._figure).update(
+                (
+                    TimeSeriesPlotElement(
+                        f"time-series-xlabel-{index}",
+                        axis,
+                        "xlabel",
+                        context.time_unit.get_axis_label(),
+                    ),
+                )
+            )
         super().set_time_range(context.plot_range, context.coverage)
 
     def _request_store_view_redraw(self) -> None:
@@ -958,25 +1005,37 @@ class StoreSeriesPlotView(TimeRangeSupport):
     ) -> StoreViewContext:
         return self._store_binding.with_range(bounds, coverage)
 
-    def _update_store_or_legacy_cursor(self, time_s: float) -> None:
-        """Move every cursor using store context or the legacy OEM origin."""
+    def _update_store_cursor(
+        self,
+        time_s: float,
+        *,
+        visible: bool | None = None,
+    ) -> None:
+        """Move every cursor using the active store context."""
         if self._cursor_artists is None:
             raise RuntimeError("view has not been built")
-        if self._store_context is not None:
-            self._last_cursor_time_s = time_s
-            elapsed_time_axis = (
-                time_s - self._store_start_time_s
-            ) / self._time_unit_divisor_s
-            bounds = self._store_context.plot_range
-            visible = bounds is not None and bounds.start_s <= time_s <= bounds.end_s
-            for cursor_artist in self._cursor_artists:
-                cursor_artist.set_xdata([elapsed_time_axis, elapsed_time_axis])
-                cursor_artist.set_visible(visible)
-            return
-        elapsed_time_axis = (time_s - self._start_time_s) / self._time_unit_divisor_s
-        for cursor_artist in self._cursor_artists:
-            cursor_artist.set_xdata([elapsed_time_axis, elapsed_time_axis])
-        self._set_cursor_visibility(time_s)
+        axes = tuple(getattr(self, "_range_axes", ()) or ())
+        if not axes and self._figure is not None:
+            axes = tuple(self._figure.axes)
+        if len(axes) != len(self._cursor_artists):
+            raise RuntimeError("time-series cursor artists do not match the axes")
+        elapsed_time_axis = self._axis_time(time_s)
+        if self._store_context is None:
+            raise RuntimeError("view has not been prepared with a store context")
+        self._last_cursor_time_s = time_s
+        bounds = self._store_context.plot_range
+        cursor_visible = visible
+        if cursor_visible is None:
+            cursor_visible = (
+                bounds is not None
+                and bounds.start_s <= time_s <= bounds.end_s
+            )
+        for axis in axes:
+            update_time_cursor(
+                axis,
+                elapsed_time_axis,
+                visible=cursor_visible,
+            )
 
     def _close_store_series_plot(self) -> None:
         """Release shared figure, range callbacks, and store subscriptions."""
@@ -1021,11 +1080,24 @@ class StoreTimeSeriesView(StoreSeriesPlotView):
         seek_allowed = self.seek_on_click if seek_enabled is None else seek_enabled
         self._time_series_origin_s = start_time_s
         self._time_series_divisor_s = divisor_s
+        plot_elements = []
         for axis in axes:
-            axis.set_xlabel(time_unit.get_axis_label())
+            axis_index = axis.figure.axes.index(axis)
+            plot_elements.append(
+                TimeSeriesPlotElement(
+                    f"time-series-xlabel-{axis_index}",
+                    axis,
+                    "xlabel",
+                    time_unit.get_axis_label(),
+                )
+            )
             setattr(axis, "_play_oem_seek_enabled", seek_allowed)
             setattr(axis, "_play_oem_time_origin_s", start_time_s)
             setattr(axis, "_play_oem_time_divisor_s", divisor_s)
+        if plot_elements:
+            TimeSeriesPlotController.for_figure(axes[0].figure).update(
+                plot_elements
+            )
 
     def _prepare_store_time_series_context(
         self,

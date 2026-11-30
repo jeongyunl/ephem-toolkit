@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import wx
 from matplotlib.artist import Artist
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.text import Text
 
-from ..matplotlib_helpers import create_figure, style_axes
 from ..oem_data_store import SeriesGroups, StoreQuery
 from ..time_range import ResolvedTimeRange
 from .data_view_base import (
@@ -17,16 +18,14 @@ from .data_view_base import (
     store_empty_label,
 )
 from .orbit_time_series import OrbitTimeSeriesView
+from .plot_artist_bindings import StoreArtistBinding
 from .plotting import (
-    StoreArtistBinding,
+    TimeSeriesAxisSpec,
     set_shared_x_limits,
     time_bounds_to_axis,
+    update_empty_message,
+    update_plot_legend,
 )
-
-CURSOR_LINE_COLOR: str = "tab:red"
-"""Color used for the playback cursor lines."""
-FIGURE_SIZE_INCHES: tuple[float, float] = (8.0, 6.0)
-"""Default geocentric-distance figure size in inches."""
 
 
 class GeocentricDistanceView(OrbitTimeSeriesView):
@@ -46,7 +45,7 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
         object_name: str,
         *,
         panel: wx.Window | None = None,
-        on_seek: object = None,
+        on_seek: Callable[[float], None] | None = None,
     ) -> None:
         """Create a geocentric-distance view anchored at an OEM start time."""
         super().__init__(start_time_s, panel=panel, on_seek=on_seek)
@@ -68,49 +67,23 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
         """Build from range-limited distance columns owned by the data store."""
         if self._figure is not None:
             raise RuntimeError("geocentric-distance view has already been built")
-        figure = create_figure(FIGURE_SIZE_INCHES, constrained_layout=False)
-        distance_axes, delta_axes = figure.subplots(2, 1, sharex=True)
-        distance_axes.set_ylabel("Geocentric Distance (km)")
-        distance_axes.set_title("Geocentric Distance vs Time")
-        distance_axes.grid(True)
-        distance_axes.ticklabel_format(style="plain", axis="y")
-        delta_axes.set_xlabel(context.time_unit.get_axis_label())
-        delta_axes.set_ylabel("Geocentric Distance Delta (km)")
-        delta_axes.set_title("Geocentric Distance Delta vs Time")
-        delta_axes.grid(True)
-        delta_axes.ticklabel_format(style="plain", axis="y")
-        empty_artists = (
-            distance_axes.text(
-                0.5,
-                0.5,
-                "",
-                ha="center",
-                va="center",
-                transform=distance_axes.transAxes,
+        figure, _axes = self._create_time_series_plot(
+            context,
+            rows=2,
+            columns=1,
+            axis_specs=(
+                TimeSeriesAxisSpec(
+                    "distance-history",
+                    "Geocentric Distance (km)",
+                    "Geocentric Distance vs Time",
+                ),
+                TimeSeriesAxisSpec(
+                    "distance-delta",
+                    "Geocentric Distance Delta (km)",
+                    "Geocentric Distance Delta vs Time",
+                ),
             ),
-            delta_axes.text(
-                0.5,
-                0.5,
-                "",
-                ha="center",
-                va="center",
-                transform=delta_axes.transAxes,
-            ),
-        )
-
-        self._figure = figure
-        self._cursor_artists = (
-            distance_axes.axvline(0.0, color=CURSOR_LINE_COLOR, linestyle="--"),
-            delta_axes.axvline(0.0, color=CURSOR_LINE_COLOR, linestyle="--"),
-        )
-        self._store_empty_artists = empty_artists
-        self._time_unit_divisor_s = context.time_unit.get_divisor_s()
-        self._configure_time_range(
-            (distance_axes, delta_axes),
-            (),
-            self._cursor_artists,
-            context.coverage[0],
-            self._time_unit_divisor_s,
+            empty_key_prefix="distance-empty",
         )
         self._apply_store_context(context)
         return self._present_figure(
@@ -157,8 +130,17 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
             linewidth=2,
         )
         self._store_artists = (distance_artists, delta_artists)
+        update_plot_legend(
+            self._figure.axes[0],
+            "distance-legend-0",
+            location="upper right",
+        )
+        update_plot_legend(
+            self._figure.axes[1],
+            "distance-legend-1",
+            location="upper right",
+        )
         if distance_artists:
-            self._figure.axes[0].legend(loc="upper right")
             if rescale_y:
                 set_store_series_y_limits(
                     self._figure.axes[0],
@@ -167,7 +149,6 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
                     scale_y=0.001,
                 )
         if delta_artists:
-            self._figure.axes[1].legend(loc="upper right")
             if rescale_y:
                 set_store_series_y_limits(
                     self._figure.axes[1],
@@ -176,18 +157,18 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
                     scale_y=0.001,
                 )
         if self._store_empty_artists is not None:
-            for index, (empty_artist, artists) in enumerate(
-                zip(self._store_empty_artists, self._store_artists)
-            ):
-                empty_artist.set_text(
+            for index, artists in enumerate(self._store_artists):
+                update_empty_message(
+                    self._figure.axes[index],
+                    f"distance-empty-{index}",
                     store_empty_label(
                         context,
                         not_enough_samples=(
                             index == 1 and context.snapshot.sample_count < 2
                         ),
-                    )
+                    ),
+                    visible=not artists,
                 )
-                empty_artist.set_visible(not artists)
 
         limits = time_bounds_to_axis(
             context.plot_range,
@@ -197,7 +178,6 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
         )
         set_shared_x_limits(tuple(self._figure.axes), limits)
         self.update(self._last_cursor_time_s)
-        style_axes(*self._figure.axes)
         self._request_store_view_redraw()
 
 
@@ -212,10 +192,6 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
             rescale_y=False,
         )
 
-    def update(self, time_s: float) -> None:
-        """Move each cursor line to an absolute OEM time."""
-        super().update(time_s)
-
     def close(self) -> None:
         """Release the figure and cursor artists."""
         self._close_time_series_wx()
@@ -223,8 +199,6 @@ class GeocentricDistanceView(OrbitTimeSeriesView):
         self._store_query = None
         self._store_artists = ((), ())
         self._store_empty_artists = None
-        self._figure = None
-        self._cursor_artists = None
 
 
 __all__ = ["GeocentricDistanceView"]

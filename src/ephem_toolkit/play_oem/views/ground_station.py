@@ -10,22 +10,21 @@ import wx
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg
 from matplotlib.figure import Figure
-from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter
 
 from .. import cursor as playback_cursor
 from ..display_time import UTC_DISPLAY, format_tt
 from ..ground_stations import GroundStation
-from ..matplotlib_helpers import create_figure, style_axes
+from ..matplotlib_helpers import create_time_series_figure
 from ..oem_data_store import StationAccessView, StoreQuery
 from ..station_access import AccessInterval, StationAccess
 from ..station_analysis import StationAnalysisContext, StationAnalysisSelection
 from ..time_range import ResolvedTimeRange
+from ..time_series_plot_controller import TimeSeriesPlotElement
 from ..time_unit import TimeUnit
 from ..widgets import (
     FloatingMatplotlibLegend,
     FloatingPanel,
-    MatplotlibWxAggPanel,
     PanelCorner,
 )
 from .data_view_base import (
@@ -35,11 +34,11 @@ from .data_view_base import (
     StoreViewContext,
     store_load_status_message,
 )
-from .plotting import (
-    MAX_DISPLAY_POINTS_PER_SEGMENT,
-    StationProfileArtistBinding,
-)
+from .plot_artist_bindings import StationProfileArtistBinding
+from .plot_sampling import MAX_DISPLAY_POINTS_PER_SEGMENT
+from .plotting import initialize_time_series_cursor
 from .time_series_support import TimeSeriesWxPanelMixin
+from .time_series_view import TimeSeriesDataView
 
 ANALYSIS_PANEL_MODES = frozenset(
     ("elevation-profile", "azimuth-profile", "range-profile")
@@ -87,8 +86,7 @@ class GroundStationPanelRenderer(Protocol):
 
 class GroundStationProfileRendererBase(
     GroundStationAnalysisMixin,
-    TimeSeriesWxPanelMixin,
-    StoreTimeSeriesView,
+    TimeSeriesDataView,
 ):
     """Shared implementation shell for store-backed Ground Station profiles."""
 
@@ -110,6 +108,7 @@ class GroundStationProfileRendererBase(
         *,
         oem_loaded: bool,
         on_station_manager: Callable[[], None],
+        on_seek: Callable[[float], None] | None = None,
         selection_context: StationAnalysisContext,
         initial_range: ResolvedTimeRange | None,
         display_time_zone: str = UTC_DISPLAY,
@@ -120,6 +119,7 @@ class GroundStationProfileRendererBase(
         self._object_name = object_name
         self._oem_loaded = oem_loaded
         self._on_station_manager = on_station_manager
+        self._on_seek = on_seek
         self._display_time_zone = display_time_zone
         self._time_range = initial_range
         self._coverage = (cursor.t_start, cursor.t_end)
@@ -137,14 +137,14 @@ class GroundStationProfileRendererBase(
         self._axes: Axes | None = None
         self._canvas: FigureCanvasWxAgg | None = None
         self._figure: Figure | None = None
-        self._playback_marker: Line2D | None = None
         self._profile_artist_binding = StationProfileArtistBinding()
         self._profile_static_axis_configured = False
         self._profile_static_axis_zone: str | None = None
 
-        self._initialize_store_time_series(
+        self._initialize_time_series_data_view(
             cursor.t_start,
             tiers=("station-access",),
+            on_seek=on_seek,
         )
         self._time_series_origin_s = cursor.t_start
         self._time_series_divisor_s = time_unit.get_divisor_s()
@@ -154,38 +154,36 @@ class GroundStationProfileRendererBase(
             oem_loaded=oem_loaded,
             tiers=("station-access",),
         )
-        self._initialize_time_series_wx()
         self._initialize_range_lifecycle(initial_range)
 
     def _build_panel(self, time_unit: TimeUnit) -> wx.Window:
-        panel = wx.Panel(self._parent, wx.ID_ANY)
-        panel.SetWindowVariant(wx.WINDOW_VARIANT_SMALL)
-        panel.SetName(self.panel_label)
-        panel.SetMinSize(panel.FromDIP(wx.Size(64, 64)))
-        self._panel = panel
-
-        self._figure = create_figure((9.0, 5.0), constrained_layout=False)
-        self._axes = self._figure.add_subplot(111)
-        plot_panel = MatplotlibWxAggPanel(
-            panel,
-            self._figure,
-            preserve_aspect_ratio=False,
-            minimum_canvas_size=(64, 64),
-        )
-        self._plot_panel = plot_panel
-        self._canvas = plot_panel.canvas
-        self._configure_time_series_axes(
-            (self._axes,),
+        figure = create_time_series_figure(1, 1)
+        self._figure = figure
+        self._axes = figure.add_subplot(111)
+        self._prepare_time_series_figure(
+            figure,
+            parent=self._parent,
             start_time_s=self._cursor.t_start,
             time_unit=time_unit,
-            seek_enabled=True,
         )
+        playback_cursor_artist = initialize_time_series_cursor(
+            self._axes,
+            label="Playback",
+            visible=False,
+        )
+        self._cursor_artists = (playback_cursor_artist,)
+        panel = self._create_time_series_panel(
+            self._parent,
+            figure,
+            name=self.panel_label,
+            minimum_canvas_size=(64, 64),
+        )
+        self._connect_time_series_seek()
+        self._panel = panel
+        self._canvas = self._time_series_canvas
 
         self._create_profile_floating_controls(panel)
 
-        root = wx.BoxSizer(wx.VERTICAL)
-        root.Add(plot_panel, 1, wx.EXPAND)
-        panel.SetSizer(root)
         panel.Layout()
         self._refresh_station_choice()
         self._prepare_access()
@@ -210,10 +208,8 @@ class GroundStationProfileRendererBase(
 
     def update(self, time_s: float) -> None:
         self._current_time_s = time_s
-        if self._playback_marker is not None:
-            self._playback_marker.set_xdata(
-                [self._axis_time(time_s), self._axis_time(time_s)]
-            )
+        if self._axes is not None:
+            self._update_store_cursor(time_s, visible=True)
         self._update_status_text()
         if self._canvas is not None:
             self._canvas.draw_idle()
@@ -258,6 +254,7 @@ class GroundStationProfileRendererBase(
         self._axes = None
         self._canvas = None
         self._figure = None
+        self._cursor_artists = None
         self._station_choice = None
         self._mask_filter_control = None
         self._status_label = None
@@ -380,19 +377,51 @@ class GroundStationProfileRendererBase(
             and self._profile_static_axis_zone == self._display_time_zone
         ):
             return
-        self._axes.set_xlabel("UTC")
-        self._axes.xaxis.set_major_formatter(
-            FuncFormatter(
-                lambda value, _position: _format_profile_tick(
-                    self._cursor.t_start
-                    + value * self._time_unit.get_divisor_s(),
-                    self._display_time_zone,
-                )
-            )
+        self._update_time_series_plot_elements(
+            self._axes.figure,
+            (
+                TimeSeriesPlotElement(
+                    "station-profile-xlabel",
+                    self._axes,
+                    "xlabel",
+                    "UTC",
+                ),
+                TimeSeriesPlotElement(
+                    "station-profile-ticks",
+                    self._axes,
+                    "ticks",
+                    None,
+                    {
+                        "axis": "x",
+                        "formatter": FuncFormatter(
+                            lambda value, _position: _format_profile_tick(
+                                self._cursor.t_start
+                                + value * self._time_unit.get_divisor_s(),
+                                self._display_time_zone,
+                            )
+                        ),
+                    },
+                ),
+                TimeSeriesPlotElement(
+                    "station-profile-ylabel",
+                    self._axes,
+                    "ylabel",
+                    self.y_label,
+                ),
+                TimeSeriesPlotElement(
+                    "station-profile-grid",
+                    self._axes,
+                    "grid",
+                    True,
+                    {"alpha": 0.25},
+                ),
+                TimeSeriesPlotElement(
+                    "station-profile-style",
+                    self._axes,
+                    "style",
+                ),
+            ),
         )
-        self._axes.set_ylabel(self.y_label)
-        self._axes.grid(True, alpha=0.25)
-        style_axes(self._axes)
         self._profile_static_axis_configured = True
         self._profile_static_axis_zone = self._display_time_zone
 
@@ -401,20 +430,6 @@ class GroundStationProfileRendererBase(
             self._update_status_text()
             return
         self._configure_profile_static_axis()
-        if self._playback_marker is None:
-            self._playback_marker = self._axes.axvline(
-                self._axis_time(self._current_time_s),
-                color="#df4d66",
-                linewidth=1.2,
-                label="Playback",
-            )
-        else:
-            self._playback_marker.set_xdata(
-                [
-                    self._axis_time(self._current_time_s),
-                    self._axis_time(self._current_time_s),
-                ]
-            )
         self._update_status_text()
 
         station = self._selected_ground_station()
@@ -428,9 +443,24 @@ class GroundStationProfileRendererBase(
             self._profile_artist_binding.clear()
 
         left, right = self._axis_bounds(self._time_range, self._coverage)
-        self._axes.set_xlim(left, right)
+        limit_elements = [
+            TimeSeriesPlotElement(
+                "station-profile-x-limits",
+                self._axes,
+                "xlim",
+                (left, right),
+            )
+        ]
         if self.y_limits is not None:
-            self._axes.set_ylim(*self.y_limits)
+            limit_elements.append(
+                TimeSeriesPlotElement(
+                    "station-profile-y-limits",
+                    self._axes,
+                    "ylim",
+                    self.y_limits,
+                )
+            )
+        self._update_time_series_plot_elements(self._figure, limit_elements)
         handles, _labels = self._axes.get_legend_handles_labels()
         if self._legend_panel is not None:
             self._legend_panel.set_handles(tuple(handles))
@@ -704,6 +734,7 @@ class GroundStationView(
         *,
         oem_loaded: bool,
         on_station_manager: Callable[[], None],
+        on_seek: Callable[[float], None] | None = None,
         selection_context: StationAnalysisContext | None = None,
         initial_range: ResolvedTimeRange | None = None,
         display_time_zone: str = UTC_DISPLAY,
@@ -719,6 +750,7 @@ class GroundStationView(
         self._object_name = object_name
         self._oem_loaded = oem_loaded
         self._on_station_manager = on_station_manager
+        self._on_seek = on_seek
         self._display_time_zone = display_time_zone
         self._current_time_s = cursor.t_start
         self._stations = tuple(stations)
@@ -769,6 +801,7 @@ class GroundStationView(
             self._object_name,
             oem_loaded=self._oem_loaded,
             on_station_manager=self._on_station_manager,
+            on_seek=self._on_seek,
             selection_context=selection_context,
             initial_range=self._range_bounds,
             display_time_zone=self._display_time_zone,

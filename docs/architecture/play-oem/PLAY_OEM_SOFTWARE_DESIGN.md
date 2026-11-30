@@ -59,7 +59,8 @@ src/ephem_toolkit/play_oem/
     core.py features.py ground_stations.py data_view_stack.py timeline.py
   views/
     data_view_base.py data_view_registry.py
-    orbit_time_series.py time_series_support.py plotting.py
+    time_series_view.py orbit_time_series.py time_series_support.py
+    plotting.py plot_artist_bindings.py plot_sampling.py
     trajectory3d/       # Matplotlib and optional VTK backends
     ground_track.py
     ground_station_*.py # store-backed station views
@@ -215,9 +216,9 @@ Dedicated data-view architecture references:
 Every public data-view class owns an implementation of the view lifecycle:
 `build`, `build_from_store`, `update`, `update_from_store`, `set_time_range`, and `close`.
 Shared support is inherited only for cross-view behavior. Standard orbit/diagnostic views inherit
-`OrbitTimeSeriesView`, which provides store/range state, elapsed-time axis conversion, wx
-canvas/panel/legend/status presentation, and click-to-seek behavior. Public modules contain the
-complete figure/store implementation for their view.
+`OrbitTimeSeriesView`, which builds on `TimeSeriesDataView` for shared figure/axes setup,
+store/range state, and elapsed-time axis conversion, then adds wx legend/status presentation and
+click-to-seek behavior. Public modules retain their data-specific store and update logic.
 
 The store-backed contract is snapshot-bound. `StoreViewContext` owns the stable snapshot and range
 for one refresh; `StoreViewBinding` owns tier subscriptions; and range-aware bases update only

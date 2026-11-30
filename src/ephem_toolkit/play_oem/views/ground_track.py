@@ -47,10 +47,8 @@ from .data_view_base import (
     StoreViewContext,
 )
 from .data_view_registry import DataViewSpecMixin
-from .plotting import (
-    StoreLineSegmentBinding,
-    bounded_sample_indices,
-)
+from .plot_artist_bindings import StoreLineSegmentBinding
+from .plot_sampling import bounded_sample_indices
 
 PROJECTION_SPECS = {
     "Equirectangular": ("eqc", {}),

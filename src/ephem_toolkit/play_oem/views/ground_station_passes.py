@@ -32,7 +32,8 @@ from .data_view_base import (
     store_load_status_message,
 )
 from .data_view_registry import DataViewSpecMixin
-from .plotting import StoreLineSegmentBinding, bounded_sample_indices
+from .plot_artist_bindings import StoreLineSegmentBinding
+from .plot_sampling import bounded_sample_indices
 
 _TABLE_COLUMN_WIDTHS = (190, 90, 150, 155, 155)
 _TABLE_PANEL_MIN_WIDTH = sum(_TABLE_COLUMN_WIDTHS)

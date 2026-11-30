@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+import wx
+from matplotlib.backend_bases import MouseButton, MouseEvent
 from matplotlib.figure import Figure
 
-import wx
-
+from ephem_toolkit.play_oem.data_view_panel import DATA_VIEW_PANEL_MIN_SIZE
 from ephem_toolkit.play_oem.views.data_view_base import TimeSeriesWxPanelMixin
 from ephem_toolkit.play_oem.views.time_series_support import (
     TimeSeriesWxPanelMixin as DirectTimeSeriesWxPanelMixin,
 )
-from ephem_toolkit.play_oem.data_view_panel import DATA_VIEW_PANEL_MIN_SIZE
+from ephem_toolkit.play_oem.views.time_series_view import TimeSeriesDataView
+from ephem_toolkit.play_oem.widgets import TimeSeriesMatplotlibWxAggPanel
 
 
 class _TimeSeriesWxSupport(TimeSeriesWxPanelMixin):
@@ -56,6 +58,52 @@ def test_time_series_wx_support_close_disconnects_and_clears_refs() -> None:
     assert support._time_series_figure is None
 
 
+def test_time_series_click_seeks_using_axis_time_metadata() -> None:
+    sought: list[float] = []
+    callbacks: dict[str, Any] = {}
+    view = object.__new__(TimeSeriesDataView)
+    view._on_seek = sought.append
+    view._time_series_canvas = SimpleNamespace(
+        mpl_connect=lambda _event_name, callback: (
+            callbacks.__setitem__("click", callback) or 9
+        )
+    )
+    view._time_series_canvas_callback_ids = []
+
+    view._connect_time_series_seek()
+    click = SimpleNamespace(
+        button=MouseButton.LEFT,
+        inaxes=SimpleNamespace(
+            _play_oem_seek_enabled=True,
+            _play_oem_time_origin_s=100.0,
+            _play_oem_time_divisor_s=60.0,
+        ),
+        xdata=1.5,
+    )
+    callbacks["click"](cast(MouseEvent, click))
+
+    assert sought == [190.0]
+    assert view._time_series_canvas_callback_ids == [9]
+
+    for ignored_click in (
+        SimpleNamespace(button=MouseButton.RIGHT, inaxes=click.inaxes, xdata=2.0),
+        SimpleNamespace(button=MouseButton.LEFT, inaxes=None, xdata=2.0),
+        SimpleNamespace(button=MouseButton.LEFT, inaxes=click.inaxes, xdata=None),
+        SimpleNamespace(
+            button=MouseButton.LEFT,
+            inaxes=SimpleNamespace(
+                _play_oem_seek_enabled=False,
+                _play_oem_time_origin_s=100.0,
+                _play_oem_time_divisor_s=60.0,
+            ),
+            xdata=2.0,
+        ),
+    ):
+        callbacks["click"](cast(MouseEvent, ignored_click))
+
+    assert sought == [190.0]
+
+
 @pytest.fixture
 def wx_app() -> Any:
     if not wx.App.IsDisplayAvailable():
@@ -79,6 +127,10 @@ def test_time_series_wx_support_builds_minimum_canvas_shell(wx_app: Any) -> None
         assert panel.GetName() == "Shared time-series test panel"
         assert support._time_series_panel is panel
         assert support._time_series_plot_panel is not None
+        assert isinstance(
+            support._time_series_plot_panel,
+            TimeSeriesMatplotlibWxAggPanel,
+        )
         assert support._time_series_canvas is not None
         assert support._time_series_figure is figure
         assert (

@@ -22,6 +22,7 @@ from ephem_toolkit.play_oem.matplotlib_helpers import (
     _configure_figure_layout,
     create_figure,
     create_figure_legend,
+    create_time_series_figure,
     legend_canvas_size_px,
     style_axes,
 )
@@ -47,6 +48,30 @@ def test_create_figure_can_disable_constrained_layout() -> None:
     figure = create_figure((5.0, 4.5), constrained_layout=False)
 
     assert figure.get_layout_engine() is None
+
+
+def test_time_series_figure_leaves_layout_to_its_panel() -> None:
+    figure = create_time_series_figure(2, 1)
+
+    assert figure.get_size_inches().tolist() == [8.0, 6.0]
+    assert figure.get_layout_engine() is None
+
+
+def test_time_series_figure_size_scales_with_subplot_topology() -> None:
+    three_rows = create_time_series_figure(3, 1)
+    three_rows_two_columns = create_time_series_figure(3, 2)
+
+    assert three_rows.get_size_inches().tolist() == [8.0, 9.0]
+    assert three_rows_two_columns.get_size_inches().tolist() == [10.0, 9.0]
+
+
+@pytest.mark.parametrize(("rows", "columns"), [(0, 1), (1, 0), (-1, 2)])
+def test_time_series_figure_rejects_non_positive_topology(
+    rows: int,
+    columns: int,
+) -> None:
+    with pytest.raises(ValueError, match="rows and columns must be positive"):
+        create_time_series_figure(rows, columns)
 
 
 def test_create_figure_accepts_explicit_dpi_override() -> None:

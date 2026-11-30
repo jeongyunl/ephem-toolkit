@@ -42,6 +42,18 @@ GRID_ALPHA: float = 0.25
 GRID_LINEWIDTH_PT: float = 0.6
 """Default major-grid line width."""
 
+TIME_SERIES_FIGURE_BASE_WIDTH_INCHES: float = 6.0
+"""Base width for standard 2D time-series figures."""
+
+TIME_SERIES_FIGURE_COLUMN_WIDTH_INCHES: float = 2.0
+"""Additional width per subplot column."""
+
+TIME_SERIES_FIGURE_ROW_HEIGHT_INCHES: float = 3.0
+"""Standard height per subplot row."""
+
+TIME_SERIES_FIGURE_MINIMUM_HEIGHT_INCHES: float = 4.5
+"""Minimum figure height for a single-row time-series plot."""
+
 
 def create_figure(
     figsize: tuple[float, float],
@@ -57,6 +69,21 @@ def create_figure(
     )
     _configure_figure_layout(figure)
     return figure
+
+
+def create_time_series_figure(rows: int, columns: int) -> Figure:
+    """Create a panel-laid-out time-series figure sized to its axes topology."""
+    if rows < 1 or columns < 1:
+        raise ValueError("time-series figure rows and columns must be positive")
+    figsize = (
+        TIME_SERIES_FIGURE_BASE_WIDTH_INCHES
+        + TIME_SERIES_FIGURE_COLUMN_WIDTH_INCHES * columns,
+        max(
+            TIME_SERIES_FIGURE_MINIMUM_HEIGHT_INCHES,
+            TIME_SERIES_FIGURE_ROW_HEIGHT_INCHES * rows,
+        ),
+    )
+    return create_figure(figsize, constrained_layout=False)
 
 
 def style_axes(*axes: Axes) -> None:

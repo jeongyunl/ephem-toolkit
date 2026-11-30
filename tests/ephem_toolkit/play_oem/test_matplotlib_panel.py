@@ -10,6 +10,7 @@ import pytest
 import wx
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.patches import Circle
 
 from ephem_toolkit.play_oem.widgets.matplotlib_panel import (
     PANEL_LEFT_GUTTER_INCHES,
@@ -19,6 +20,7 @@ from ephem_toolkit.play_oem.widgets.matplotlib_panel import (
     PANEL_SUBPLOT_TOP,
     PANEL_SUBPLOT_WSPACE,
     MatplotlibWxAggPanel,
+    TimeSeriesMatplotlibWxAggPanel,
     _fit_canvas_bounds,
     _left_subplot_boundary,
     _minimum_canvas_size,
@@ -136,6 +138,21 @@ def test_panel_owns_canvas_without_toolbar(wx_app: Any) -> None:
     frame.Destroy()
 
 
+def test_time_series_panel_redraws_animated_cursors(wx_app: Any) -> None:
+    frame = wx.Frame(None)
+    figure = Figure(figsize=(4.0, 3.0), dpi=100)
+    axes = figure.add_subplot(111)
+    axes.plot([0.0, 1.0], [0.0, 1.0])
+    cursor = axes.axvline(0.0, animated=True)
+    panel = TimeSeriesMatplotlibWxAggPanel(frame, figure)
+    try:
+        panel.canvas.draw()
+        cursor.set_xdata([0.5, 0.5])
+        assert panel.redraw_animated_cursors()
+    finally:
+        frame.Destroy()
+
+
 def test_panel_takes_over_constrained_layout_and_subplot_spacing(
     wx_app: Any,
 ) -> None:
@@ -154,6 +171,34 @@ def test_panel_takes_over_constrained_layout_and_subplot_spacing(
     assert figure.subplotpars.top == pytest.approx(PANEL_SUBPLOT_TOP)
     assert figure.subplotpars.wspace == pytest.approx(PANEL_SUBPLOT_WSPACE)
     assert figure.subplotpars.hspace == pytest.approx(PANEL_SUBPLOT_HSPACE)
+    frame.Destroy()
+
+
+def test_panel_clears_figure_artists_when_destroyed(wx_app: Any) -> None:
+    frame = wx.Frame(None)
+    figure = Figure(figsize=(4.0, 3.0), dpi=100)
+    axes = figure.add_subplot(111)
+    axes.plot([0, 1], [0, 1], marker="o", label="Line")
+    axes.scatter([0.5], [0.5], label="Point")
+    axes.add_patch(Circle((0.5, 0.5), 0.1))
+    axes.set_title("Title")
+    axes.set_xlabel("X")
+    axes.set_ylabel("Y")
+    axes.grid(True)
+    axes.annotate("Callout", (0.5, 0.5))
+    axes.legend()
+    image = axes.imshow([[0, 1], [1, 0]])
+    figure.colorbar(image, ax=axes)
+
+    panel = MatplotlibWxAggPanel(frame, figure)
+    assert len(figure.axes) == 2
+
+    panel.Destroy()
+    wx.Yield()
+
+    assert figure.axes == []
+    assert figure.legends == []
+    assert figure.artists == []
     frame.Destroy()
 
 

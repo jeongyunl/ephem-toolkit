@@ -3,424 +3,301 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from math import ceil
+from dataclasses import dataclass
 
-import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
-from matplotlib.patches import PathPatch, Polygon
-from matplotlib.path import Path
-from matplotlib.transforms import Affine2D
+from matplotlib.text import Text
+from matplotlib.ticker import ScalarFormatter
 
-from ..oem_data_store import ColumnGroupView, StoreSnapshot
 from ..time_range import ResolvedTimeRange
-from ..time_snapping import TimeSamplingPolicy
+from ..time_series_plot_controller import (
+    TimeSeriesPlotController,
+    TimeSeriesPlotElement,
+)
+from .plot_artist_bindings import (
+    StationProfileArtistBinding,
+    StoreArtistBinding,
+    StoreLineSegmentBinding,
+)
+from .plot_sampling import (
+    MAX_DISPLAY_POINTS_PER_SEGMENT,
+    MAX_MATPLOTLIB_3D_DISPLAY_POINTS,
+    bounded_sample_indices,
+    decimate_indices,
+    plot_segments,
+)
 
-MAX_DISPLAY_POINTS_PER_SEGMENT = 2000
-MAX_MATPLOTLIB_3D_DISPLAY_POINTS = 500
-
-
-class StoreLineSegmentBinding:
-    """Reuse Line2D artists for store-derived or projected segment pairs."""
-
-    def __init__(self) -> None:
-        self.artists: tuple[Line2D, ...] = ()
-
-    def clear(self) -> None:
-        for artist in self.artists:
-            artist.remove()
-        self.artists = ()
-
-    def sync(
-        self,
-        axes: Axes,
-        segments: Sequence[tuple[np.ndarray, np.ndarray]],
-        *,
-        color: str = "C0",
-        linewidth: float = 1.5,
-        markers: Sequence[str | None] | None = None,
-        linestyle: str = "solid",
-        zorder: float | None = None,
-        label: str | None = None,
-    ) -> tuple[Line2D, ...]:
-        existing = iter(self.artists)
-        artists: list[Line2D] = []
-        for index, (x_values, y_values) in enumerate(segments):
-            marker = (
-                "None"
-                if markers is None or markers[index] is None
-                else markers[index]
-            )
-            artist = next(existing, None)
-            if artist is None:
-                artist = Line2D(
-                    x_values,
-                    y_values,
-                    color=color,
-                    linewidth=linewidth,
-                    marker=marker,
-                    markersize=4,
-                    linestyle=linestyle if marker in (None, "None") else "None",
-                    zorder=zorder,
-                    label=label or "_nolegend_",
-                )
-                axes.add_line(artist)
-            else:
-                artist.set_data(x_values, y_values)
-                artist.set_color(color)
-                artist.set_linewidth(linewidth)
-                artist.set_marker(marker)
-                artist.set_markersize(4)
-                artist.set_linestyle(
-                    linestyle if marker in (None, "None") else "None"
-                )
-                if zorder is not None:
-                    artist.set_zorder(zorder)
-                artist.set_label(label or "_nolegend_")
-                artist.set_visible(True)
-            artists.append(artist)
-        for artist in existing:
-            artist.remove()
-        self.artists = tuple(artists)
-        return self.artists
+TIME_SERIES_CURSOR_COLOR = "tab:red"
 
 
-class StationProfileArtistBinding:
-    """Reuse Ground Station profile lines, access polygons, and mask lines."""
+@dataclass(frozen=True)
+class TimeSeriesAxisSpec:
+    """View-specific labels for one axis using the shared time-series style."""
 
-    def __init__(self) -> None:
-        self.profile_binding = StoreLineSegmentBinding()
-        self.mask_binding = StoreLineSegmentBinding()
-        self._interval_artists: tuple[Polygon, ...] = ()
+    key: str
+    ylabel: str
+    title: str | None = None
 
-    def clear(self) -> None:
-        self.profile_binding.clear()
-        self.mask_binding.clear()
-        for artist in self._interval_artists:
-            artist.remove()
-        self._interval_artists = ()
 
-    def sync(
-        self,
-        axes: Axes,
-        profile_segments: Sequence[tuple[np.ndarray, np.ndarray]],
-        *,
-        profile_labels: Sequence[str | None] | None = None,
-        interval_polygons: Sequence[np.ndarray] = (),
-        mask_segment: tuple[np.ndarray, np.ndarray] | None = None,
-    ) -> None:
-        self.profile_binding.sync(
-            axes,
-            profile_segments,
-            linewidth=1.3,
-            markers=tuple(
-                None
-                for _ in profile_segments
-            ),
-            label=None,
-        )
-        if profile_labels is not None:
-            for artist, label in zip(
-                self.profile_binding.artists,
-                profile_labels,
-            ):
-                artist.set_label(label or "_nolegend_")
-
-        existing = iter(self._interval_artists)
-        artists: list[Polygon] = []
-        for index, vertices in enumerate(interval_polygons):
-            artist = next(existing, None)
-            label = "Access interval" if index == 0 else "_nolegend_"
-            if artist is None:
-                artist = Polygon(
-                    vertices,
-                    closed=True,
-                    facecolor="#d6e8ff",
-                    edgecolor="#d6e8ff",
-                    linewidth=0.0,
-                    alpha=0.45,
-                    label=label,
-                )
-                axes.add_patch(artist)
-            else:
-                artist.set_xy(vertices)
-                artist.set_facecolor("#d6e8ff")
-                artist.set_edgecolor("#d6e8ff")
-                artist.set_linewidth(0.0)
-                artist.set_alpha(0.45)
-                artist.set_label(label)
-                artist.set_visible(True)
-            artists.append(artist)
-        for artist in existing:
-            artist.remove()
-        self._interval_artists = tuple(artists)
-
-        if mask_segment is None:
-            self.mask_binding.sync(axes, ())
-        else:
-            mask_x, mask_y = mask_segment
-            self.mask_binding.sync(
+def update_time_cursor(
+    axes: Axes,
+    time_axis_value: float,
+    *,
+    visible: bool | None = None,
+    color: str | None = None,
+    linestyle: str | None = None,
+    linewidth: float | None = None,
+    label: str | None = None,
+    animated: bool | None = None,
+) -> Line2D:
+    """Create or update a vertical cursor through the time-series controller."""
+    axis_index = axes.figure.axes.index(axes)
+    properties: dict[str, object] = {
+        "transform": axes.get_xaxis_transform(),
+    }
+    if color is not None:
+        properties["color"] = color
+    if linestyle is not None:
+        properties["linestyle"] = linestyle
+    if linewidth is not None:
+        properties["linewidth"] = linewidth
+    if label is not None:
+        properties["label"] = label
+    if animated is not None:
+        properties["animated"] = animated
+    if visible is not None:
+        properties["visible"] = visible
+    key = f"time-series-cursor-{axis_index}"
+    artist = TimeSeriesPlotController.for_figure(axes.figure).update(
+        (
+            TimeSeriesPlotElement(
+                key,
                 axes,
-                ((mask_x, mask_y),),
-                color="#c74343",
-                linewidth=1.0,
-                markers=(None,),
-                linestyle="--",
-                zorder=2,
-                label="Station mask",
+                "line",
+                ((time_axis_value, time_axis_value), (0.0, 1.0)),
+                properties,
+            ),
+        )
+    )[key]
+    if not isinstance(artist, Line2D):
+        raise TypeError("time-series cursor controller returned a non-line artist")
+    return artist
+
+
+def initialize_time_series_cursor(
+    axes: Axes,
+    *,
+    label: str | None = None,
+    visible: bool | None = None,
+    animated: bool = False,
+) -> Line2D:
+    """Create a playback cursor with the shared time-series appearance."""
+    return update_time_cursor(
+        axes,
+        0.0,
+        color=TIME_SERIES_CURSOR_COLOR,
+        linestyle="--",
+        label=label,
+        visible=visible,
+        animated=animated,
+    )
+
+
+def update_plot_elements(
+    figure: Figure,
+    elements: Sequence[TimeSeriesPlotElement],
+) -> dict[str, Artist]:
+    """Apply declarative updates through the figure's time-series controller."""
+    return TimeSeriesPlotController.for_figure(figure).update(elements)
+
+
+def update_plot_axes(
+    axes: Axes,
+    key_prefix: str,
+    *,
+    title: str | None = None,
+    xlabel: str | None = None,
+    ylabel: str | None = None,
+    grid: bool | None = None,
+    grid_alpha: float | None = None,
+    plain_y_ticks: bool = False,
+    style: bool = True,
+) -> None:
+    """Apply shared axes decorations through the keyed plot controller."""
+    elements: list[TimeSeriesPlotElement] = []
+    if title is not None:
+        elements.append(
+            TimeSeriesPlotElement(
+                f"{key_prefix}-title",
+                axes,
+                "title",
+                title,
             )
-
-
-class StoreArtistBinding:
-    """Reuse Matplotlib artists while synchronizing store-backed plot segments."""
-
-    def __init__(self) -> None:
-        self.artists: tuple[Artist, ...] = ()
-
-    def clear(self) -> None:
-        for artist in self.artists:
-            artist.remove()
-        self.artists = ()
-
-    def _sync_segments(
-        self,
-        axes: Axes,
-        segments: Sequence[tuple[np.ndarray, np.ndarray | None]],
-        *,
-        transform: Affine2D,
-        facecolor: str = "none",
-        edgecolor: str = "C0",
-        linewidth: float = 1.5,
-        labels: Sequence[str | None] | None = None,
-        one_point_as_line: bool = False,
-    ) -> tuple[Artist, ...]:
-        existing = iter(self.artists)
-        artists: list[Artist] = []
-        for index, (points, codes) in enumerate(segments):
-            label = (
-                "_nolegend_"
-                if labels is None or labels[index] is None
-                else labels[index]
+        )
+    if xlabel is not None:
+        elements.append(
+            TimeSeriesPlotElement(
+                f"{key_prefix}-xlabel",
+                axes,
+                "xlabel",
+                xlabel,
             )
-            candidate = next(existing, None)
-            if len(points) == 1 and one_point_as_line:
-                if isinstance(candidate, Line2D):
-                    artist = candidate
-                    artist.set_data(points[:, 0], points[:, 1])
-                    artist.set_marker(".")
-                    artist.set_linestyle("None")
-                    artist.set_color(edgecolor)
-                    artist.set_label(label)
-                else:
-                    if isinstance(candidate, Artist):
-                        candidate.remove()
-                    artist = Line2D(
-                        points[:, 0],
-                        points[:, 1],
-                        marker=".",
-                        linestyle="None",
-                        color=edgecolor,
-                        label=label,
-                    )
-                    axes.add_line(artist)
-            else:
-                if codes is None:
-                    segment_codes = np.full(
-                        len(points),
-                        Path.LINETO,
-                        dtype=Path.code_type,
-                    )
-                    segment_codes[0] = Path.MOVETO
-                else:
-                    segment_codes = codes
-                if isinstance(candidate, PathPatch):
-                    artist = candidate
-                    artist.set_path(Path(points, segment_codes, readonly=True))
-                else:
-                    if isinstance(candidate, Artist):
-                        candidate.remove()
-                    artist = PathPatch(
-                        Path(points, segment_codes, readonly=True),
-                        facecolor=facecolor,
-                        edgecolor=edgecolor,
-                        linewidth=linewidth,
-                        label=label,
-                    )
-                    axes.add_patch(artist)
-                artist.set_facecolor(facecolor)
-                artist.set_edgecolor(edgecolor)
-                artist.set_linewidth(linewidth)
-                artist.set_label(label)
-            artist.set_transform(transform)
-            artist.set_visible(True)
-            artists.append(artist)
-        for artist in existing:
-            artist.remove()
-        self.artists = tuple(artists)
-        return self.artists
-
-    def sync_pairs(
-        self,
-        axes: Axes,
-        pairs: Sequence[np.ndarray],
-        *,
-        time_origin_s: float,
-        time_divisor_s: float,
-        scale_y: float = 1.0,
-        edgecolor: str = "C0",
-        linewidth: float = 1.5,
-        label: str | None = None,
-    ) -> tuple[Artist, ...]:
-        """Synchronize 2-column point arrays as reusable line or path artists."""
-        transform = (
-            Affine2D.from_values(
-                1.0 / time_divisor_s,
-                0.0,
-                0.0,
-                scale_y,
-                -time_origin_s / time_divisor_s,
-                0.0,
+        )
+    if ylabel is not None:
+        elements.append(
+            TimeSeriesPlotElement(
+                f"{key_prefix}-ylabel",
+                axes,
+                "ylabel",
+                ylabel,
             )
-            + axes.transData
         )
-        segments = [(points, None) for points in pairs if len(points) > 0]
-        labels = [label] if label is not None else None
-        if labels is not None:
-            labels = [label] + [None] * max(0, len(segments) - 1)
-        return self._sync_segments(
-            axes,
-            segments,
-            transform=transform,
-            edgecolor=edgecolor,
-            linewidth=linewidth,
-            labels=labels,
-            one_point_as_line=True,
-        )
-
-    def sync_store_series(
-        self,
-        axes: Axes,
-        groups: Sequence[ColumnGroupView],
-        value_column: str,
-        *,
-        time_origin_s: float,
-        time_divisor_s: float,
-        scale_y: float = 1.0,
-        edgecolor: str = "C0",
-        linewidth: float = 1.5,
-        label: str | None = None,
-        mask_zero: bool = False,
-        minimum_samples: int = 1,
-    ) -> tuple[Artist, ...]:
-        """Synchronize store-derived series segments without rebuilding them."""
-        segments: list[tuple[np.ndarray, np.ndarray]] = []
-        labels: list[str | None] = []
-        current_label = label
-        for group in groups:
-            for span in group.segment_bounds:
-                sample_count = span.stop - span.first
-                if sample_count < minimum_samples:
-                    continue
-                stride = max(1, ceil(sample_count / MAX_DISPLAY_POINTS_PER_SEGMENT))
-                points = group.pair(
-                    "t",
-                    value_column,
-                    slice(span.first, span.stop, stride),
-                )
-                if mask_zero and len(points) == 1 and points[0, 1] == 0.0:
-                    continue
-                codes = np.full(len(points), Path.LINETO, dtype=Path.code_type)
-                codes[0] = Path.MOVETO
-                if mask_zero:
-                    invalid = points[:, 1] == 0.0
-                    codes[invalid] = Path.MOVETO
-                    if len(codes) > 1:
-                        codes[1:][invalid[:-1]] = Path.MOVETO
-                segments.append((points, codes))
-                labels.append(current_label)
-                current_label = None
-        transform = (
-            Affine2D.from_values(
-                1.0 / time_divisor_s,
-                0.0,
-                0.0,
-                scale_y,
-                -time_origin_s / time_divisor_s,
-                0.0,
+    if grid is not None:
+        properties = None if grid_alpha is None else {"alpha": grid_alpha}
+        elements.append(
+            TimeSeriesPlotElement(
+                f"{key_prefix}-grid",
+                axes,
+                "grid",
+                grid,
+                properties,
             )
-            + axes.transData
         )
-        return self._sync_segments(
-            axes,
-            segments,
-            transform=transform,
-            edgecolor=edgecolor,
-            linewidth=linewidth,
-            labels=labels,
-        )
-
-    def sync_raw_state(
-        self,
-        axes: Axes,
-        snapshot: StoreSnapshot,
-        value_column: int,
-        *,
-        bounds: ResolvedTimeRange | None,
-        maximum_samples_per_segment: int,
-        time_sampling: TimeSamplingPolicy | None,
-        time_origin_s: float,
-        time_divisor_s: float,
-        scale_y: float = 1.0,
-        edgecolor: str = "C0",
-        linewidth: float = 1.5,
-    ) -> tuple[Artist, ...]:
-        """Synchronize sampled raw-state segments for one component axis."""
-        if not 1 <= value_column < snapshot.raw.shape[1]:
-            raise ValueError("state column must be between 1 and 6")
-        if maximum_samples_per_segment < 1:
-            raise ValueError("maximum_samples_per_segment must be positive")
-        segments: list[tuple[np.ndarray, np.ndarray]] = []
-        if bounds is not None and snapshot.sample_count:
-            times = snapshot.raw[:, 0]
-            range_start = int(np.searchsorted(times, bounds.start_s, side="left"))
-            range_stop = int(np.searchsorted(times, bounds.end_s, side="right"))
-            sampler = time_sampling or TimeSamplingPolicy()
-            for segment_start, segment_stop in snapshot.segment_bounds:
-                first = max(int(segment_start), range_start)
-                stop = min(int(segment_stop), range_stop)
-                if stop <= first:
-                    continue
-                source = snapshot.raw[first:stop]
-                sample_times, sample_values = sampler.sample(
-                    source[:, 0],
-                    source[:, value_column],
-                    bounds_s=(float(source[0, 0]), float(source[-1, 0])),
-                    max_samples=maximum_samples_per_segment,
-                )
-                points = np.column_stack((sample_times, sample_values))
-                codes = np.full(len(points), Path.LINETO, dtype=Path.code_type)
-                codes[0] = Path.MOVETO
-                segments.append((points, codes))
-        transform = (
-            Affine2D.from_values(
-                1.0 / time_divisor_s,
-                0.0,
-                0.0,
-                scale_y,
-                -time_origin_s / time_divisor_s,
-                0.0,
+    if plain_y_ticks:
+        formatter = ScalarFormatter(useOffset=False)
+        formatter.set_scientific(False)
+        elements.append(
+            TimeSeriesPlotElement(
+                f"{key_prefix}-y-ticks",
+                axes,
+                "ticks",
+                None,
+                {"axis": "y", "formatter": formatter},
             )
-            + axes.transData
         )
-        return self._sync_segments(
-            axes,
-            segments,
-            transform=transform,
-            edgecolor=edgecolor,
-            linewidth=linewidth,
+    if style:
+        elements.append(
+            TimeSeriesPlotElement(
+                f"{key_prefix}-style",
+                axes,
+                "style",
+            )
         )
+    if elements:
+        update_plot_elements(axes.figure, elements)
 
+
+def initialize_time_series_axes(
+    axes: Sequence[Axes],
+    specs: Sequence[TimeSeriesAxisSpec],
+    *,
+    empty_key_prefix: str,
+    empty_message: str = "",
+    animated_cursors: bool = False,
+) -> tuple[tuple[Line2D, ...], tuple[Text, ...]]:
+    """Apply shared time-series axes, empty-state, and playback-cursor styling."""
+    if len(axes) != len(specs):
+        raise ValueError("each time-series axis must have one axis specification")
+    cursors: list[Line2D] = []
+    empty_messages: list[Text] = []
+    for index, (axis, spec) in enumerate(zip(axes, specs)):
+        update_plot_axes(
+            axis,
+            spec.key,
+            title=spec.title,
+            ylabel=spec.ylabel,
+            grid=True,
+            plain_y_ticks=True,
+        )
+        empty_messages.append(
+            update_empty_message(
+                axis,
+                f"{empty_key_prefix}-{index}",
+                empty_message,
+                visible=False,
+            )
+        )
+        cursors.append(
+            initialize_time_series_cursor(
+                axis,
+                animated=animated_cursors,
+            )
+        )
+    return tuple(cursors), tuple(empty_messages)
+
+
+def update_plot_style(axes: Axes, key: str) -> None:
+    """Apply shared axes styling through the keyed plot controller."""
+    update_plot_elements(
+        axes.figure,
+        (TimeSeriesPlotElement(key, axes, "style"),),
+    )
+
+
+def update_plot_suptitle(axes: Axes, key: str, title: str) -> None:
+    """Set a figure-level title through the time-series plot controller."""
+    update_plot_elements(
+        axes.figure,
+        (TimeSeriesPlotElement(key, axes, "suptitle", title),),
+    )
+
+
+def update_empty_message(
+    axes: Axes,
+    key: str,
+    message: str,
+    *,
+    visible: bool,
+) -> Text:
+    """Create or update a centered axes-relative empty-state message."""
+    artist = update_plot_elements(
+        axes.figure,
+        (
+            TimeSeriesPlotElement(
+                key,
+                axes,
+                "text",
+                (message, (0.5, 0.5)),
+                {
+                    "ha": "center",
+                    "va": "center",
+                    "transform": axes.transAxes,
+                    "visible": visible,
+                },
+            ),
+        ),
+    )[key]
+    if not isinstance(artist, Text):
+        raise TypeError("empty-message controller returned a non-text artist")
+    return artist
+
+
+def update_plot_legend(
+    axes: Axes,
+    key: str,
+    *,
+    location: str,
+) -> Artist | None:
+    """Update or remove an axes legend through the plot controller."""
+    handles, _labels = axes.get_legend_handles_labels()
+    controller = TimeSeriesPlotController.for_figure(axes.figure)
+    if not handles:
+        controller.remove(key)
+        return None
+    return controller.update(
+        (
+            TimeSeriesPlotElement(
+                key,
+                axes,
+                "legend",
+                None,
+                {"loc": location},
+            ),
+        )
+    ).get(key)
 
 
 
@@ -446,100 +323,43 @@ def set_shared_x_limits(axes: Sequence[Axes], limits: tuple[float, float]) -> No
     if left == right:
         left -= 0.5
         right += 0.5
-    for axis in axes:
-        axis.set_xlim(left, right, auto=False)
-
-
-def decimate_indices(
-    values: np.ndarray, maximum: int = MAX_DISPLAY_POINTS_PER_SEGMENT
-) -> np.ndarray:
-    """Select ordered bucket extrema from an N-by-M display-only value array."""
-    if values.ndim != 2:
-        raise ValueError("values must be a two-dimensional array")
-    if maximum < 4:
-        raise ValueError("maximum must be at least four")
-    if len(values) <= maximum:
-        return np.arange(len(values))
-    bucket_count = max(1, (maximum - 2) // (2 * values.shape[1]))
-    edges = np.linspace(0, len(values), bucket_count + 1, dtype=int)
-    # Every bucket is non-empty because bucket_count is below len(values) here.
-    starts = edges[:-1]
-    bucket_of_row = np.repeat(np.arange(bucket_count), np.diff(edges))
-    row_indices = np.arange(len(values))
-    extrema: list[np.ndarray] = []
-    for column in range(values.shape[1]):
-        local = np.ascontiguousarray(values[:, column])
-        for ufunc in (np.minimum, np.maximum):
-            bucket_extreme = ufunc.reduceat(local, starts)
-            # NaN never compares equal, so match NaN rows explicitly to pick the
-            # first NaN as np.argmin and np.argmax do.
-            at_extreme = (local == bucket_extreme[bucket_of_row]) | (
-                np.isnan(local) & np.isnan(bucket_extreme)[bucket_of_row]
+    if not axes:
+        return
+    update_plot_elements(
+        axes[0].figure,
+        tuple(
+            TimeSeriesPlotElement(
+                f"time-series-xlim-{axis.figure.axes.index(axis)}",
+                axis,
+                "xlim",
+                (left, right),
+                {"auto": False},
             )
-            first_index = np.where(at_extreme, row_indices, len(values))
-            extrema.append(np.minimum.reduceat(first_index, starts))
-    selected = np.concatenate([[0], *extrema, [len(values) - 1]])
-    return np.unique(selected)
-
-
-def bounded_sample_indices(
-    sample_count: int,
-    maximum: int = MAX_DISPLAY_POINTS_PER_SEGMENT,
-) -> np.ndarray:
-    """Choose evenly spaced rows with an allocation bounded by ``maximum``."""
-    if sample_count < 0:
-        raise ValueError("sample_count must be non-negative")
-    if maximum < 1:
-        raise ValueError("maximum must be positive")
-    display_count = min(sample_count, maximum)
-    if display_count == sample_count:
-        return np.arange(display_count)
-    return np.linspace(
-        0, sample_count - 1, num=display_count, dtype=np.intp
+            for axis in axes
+        ),
     )
 
 
-def plot_segments(
-    axes: Axes,
-    x: np.ndarray,
-    y: np.ndarray,
-    segment_ids: Sequence[int] | np.ndarray,
-    *,
-    max_display_points: int = MAX_DISPLAY_POINTS_PER_SEGMENT,
-    **kwargs: object,
-) -> list[Line2D]:
-    """Plot contiguous segment runs separately, omitting invalid boundary samples."""
-    if max_display_points < 4:
-        raise ValueError("max_display_points must be at least four")
-    ids = np.asarray(segment_ids, dtype=int)
-    if x.shape[0] != y.shape[0] or ids.shape != x.shape:
-        raise ValueError("x, y, and segment_ids must have matching first dimensions")
-    artists: list[Line2D] = []
-    start = 0
-    while start < len(ids):
-        if ids[start] < 0:
-            start += 1
-            continue
-        stop = start + 1
-        while stop < len(ids) and ids[stop] == ids[start]:
-            stop += 1
-        run_x = x[start:stop]
-        run_y = y[start:stop]
-        if len(run_x) > max_display_points:
-            bucket_count = max(1, (max_display_points - 2) // 2)
-            edges = np.linspace(0, len(run_x), bucket_count + 1, dtype=int)
-            selected: list[int] = [0]
-            for left, right in zip(edges[:-1], edges[1:]):
-                if right <= left:
-                    continue
-                local = run_y[left:right]
-                selected.extend(
-                    (left + int(np.argmin(local)), left + int(np.argmax(local)))
-                )
-            selected.append(len(run_x) - 1)
-            indices = np.unique(selected)
-            run_x = run_x[indices]
-            run_y = run_y[indices]
-        artists.extend(axes.plot(run_x, run_y, **kwargs))
-        start = stop
-    return artists
+__all__ = [
+    "MAX_DISPLAY_POINTS_PER_SEGMENT",
+    "MAX_MATPLOTLIB_3D_DISPLAY_POINTS",
+    "StationProfileArtistBinding",
+    "StoreArtistBinding",
+    "StoreLineSegmentBinding",
+    "TIME_SERIES_CURSOR_COLOR",
+    "TimeSeriesAxisSpec",
+    "bounded_sample_indices",
+    "decimate_indices",
+    "initialize_time_series_axes",
+    "initialize_time_series_cursor",
+    "plot_segments",
+    "set_shared_x_limits",
+    "time_bounds_to_axis",
+    "update_empty_message",
+    "update_plot_axes",
+    "update_plot_elements",
+    "update_plot_legend",
+    "update_plot_style",
+    "update_plot_suptitle",
+    "update_time_cursor",
+]

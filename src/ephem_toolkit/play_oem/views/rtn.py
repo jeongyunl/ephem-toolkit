@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import wx
 from matplotlib.artist import Artist
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.text import Text
 
-from ..matplotlib_helpers import create_figure, style_axes
 from ..oem_data_store import ColumnGroupView, StoreQuery
 from ..time_range import ResolvedTimeRange
 from .data_view_base import (
@@ -17,20 +18,20 @@ from .data_view_base import (
     store_empty_label,
 )
 from .orbit_time_series import OrbitTimeSeriesView
+from .plot_artist_bindings import StoreArtistBinding
 from .plotting import (
-    StoreArtistBinding,
+    TimeSeriesAxisSpec,
     set_shared_x_limits,
     time_bounds_to_axis,
+    update_empty_message,
+    update_plot_legend,
 )
-
-CURSOR_LINE_COLOR: str = "tab:red"
-"""Color used for the playback cursor lines."""
-FIGURE_SIZE_INCHES: tuple[float, float] = (8.0, 7.5)
-"""Default RTN-delta figure size in inches."""
 
 
 class RtnDeltaView(OrbitTimeSeriesView):
     """Plot sample-to-sample radial, transverse, and normal position deltas."""
+
+    animated_cursor_updates: bool = True
 
     name: str = "rtn"
     label: str = "RTN Deltas"
@@ -46,7 +47,7 @@ class RtnDeltaView(OrbitTimeSeriesView):
         object_name: str,
         *,
         panel: wx.Window | None = None,
-        on_seek: object = None,
+        on_seek: Callable[[float], None] | None = None,
     ) -> None:
         """Create an RTN-delta view anchored at an OEM start time."""
         super().__init__(start_time_s, panel=panel, on_seek=on_seek)
@@ -62,46 +63,22 @@ class RtnDeltaView(OrbitTimeSeriesView):
         """Build from range-limited RTN columns owned by the data store."""
         if self._figure is not None:
             raise RuntimeError("RTN-delta view has already been built")
-        figure = create_figure(FIGURE_SIZE_INCHES, constrained_layout=False)
-        axes_array = figure.subplots(3, 1, sharex=True)
         titles = (
             "Radial Position Delta vs Time",
             "Transverse Position Delta vs Time",
             "Normal Position Delta vs Time",
         )
         labels = ("Radial Delta (km)", "Transverse Delta (km)", "Normal Delta (km)")
-        empty_artists: list[Text] = []
-        cursor_artists: list[Line2D] = []
-        for component, axes in enumerate(axes_array):
-            axes.grid(True)
-            axes.ticklabel_format(style="plain", axis="y")
-            axes.set_ylabel(labels[component])
-            axes.set_title(titles[component])
-            empty_artists.append(
-                axes.text(
-                    0.5,
-                    0.5,
-                    "",
-                    ha="center",
-                    va="center",
-                    transform=axes.transAxes,
-                )
-            )
-            cursor_artists.append(
-                axes.axvline(0.0, color=CURSOR_LINE_COLOR, linestyle="--")
-            )
-        axes_array[-1].set_xlabel(context.time_unit.get_axis_label())
-
-        self._figure = figure
-        self._cursor_artists = tuple(cursor_artists)
-        self._store_empty_artists = tuple(empty_artists)
-        self._time_unit_divisor_s = context.time_unit.get_divisor_s()
-        self._configure_time_range(
-            tuple(axes_array),
-            (),
-            self._cursor_artists,
-            context.coverage[0],
-            self._time_unit_divisor_s,
+        figure, _axes = self._create_time_series_plot(
+            context,
+            rows=3,
+            columns=1,
+            axis_specs=tuple(
+                TimeSeriesAxisSpec(f"rtn-component-{index}", label, title)
+                for index, (label, title) in enumerate(zip(labels, titles))
+            ),
+            empty_key_prefix="rtn-empty",
+            animated_cursors=True,
         )
         self._apply_store_context(context)
         return self._present_figure(
@@ -142,22 +119,26 @@ class RtnDeltaView(OrbitTimeSeriesView):
                 linewidth=2,
             )
             artists_by_axis.append(artists)
+            update_plot_legend(
+                axes,
+                f"rtn-legend-{len(artists_by_axis) - 1}",
+                location="upper right",
+            )
             if artists:
-                axes.legend(loc="upper right")
                 if rescale_y:
                     set_store_series_y_limits(axes, groups, (column,), scale_y=0.001)
         self._store_artists = tuple(artists_by_axis)
         if self._store_empty_artists is not None:
-            for empty_artist, artists in zip(
-                self._store_empty_artists, self._store_artists
-            ):
-                empty_artist.set_text(
+            for axis_index, artists in enumerate(self._store_artists):
+                update_empty_message(
+                    self._figure.axes[axis_index],
+                    f"rtn-empty-{axis_index}",
                     store_empty_label(
                         context,
                         not_enough_samples=context.snapshot.sample_count < 2,
-                    )
+                    ),
+                    visible=not artists,
                 )
-                empty_artist.set_visible(not artists)
 
         limits = time_bounds_to_axis(
             context.plot_range,
@@ -167,7 +148,6 @@ class RtnDeltaView(OrbitTimeSeriesView):
         )
         set_shared_x_limits(tuple(self._figure.axes), limits)
         self.update(self._last_cursor_time_s)
-        style_axes(*self._figure.axes)
         self._request_store_view_redraw()
 
 
@@ -182,10 +162,6 @@ class RtnDeltaView(OrbitTimeSeriesView):
             rescale_y=False,
         )
 
-    def update(self, time_s: float) -> None:
-        """Move each cursor line to an absolute OEM time."""
-        super().update(time_s)
-
     def close(self) -> None:
         """Release the figure and cursor artists."""
         self._close_time_series_wx()
@@ -193,8 +169,6 @@ class RtnDeltaView(OrbitTimeSeriesView):
         self._store_query = None
         self._store_artists = ((), (), ())
         self._store_empty_artists = None
-        self._figure = None
-        self._cursor_artists = None
 
 
 __all__ = ["RtnDeltaView"]

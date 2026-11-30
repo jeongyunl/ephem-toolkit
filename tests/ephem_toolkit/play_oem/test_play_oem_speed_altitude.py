@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
+from matplotlib.backend_bases import MouseButton, MouseEvent
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.patches import PathPatch
 
@@ -51,6 +54,7 @@ def test_speed_altitude_view_builds_labeled_static_series_and_cursor() -> None:
     assert figure.axes[1].get_xlabel() == "Time from Start (minutes)"
     assert view.cursor_artists
 
+    assert all(artist.get_animated() for artist in view.cursor_artists)
     assert view._store_patches[0]
     original_speed_x = view._store_patches[0][0].get_path().vertices[:, 0].copy()
     original_speed_y = view._store_patches[0][0].get_path().vertices[:, 1].copy()
@@ -73,6 +77,37 @@ def test_speed_altitude_view_builds_labeled_static_series_and_cursor() -> None:
     assert not figure.axes
     with pytest.raises(RuntimeError, match="not been built"):
         view.update(160.0)
+
+
+def test_speed_altitude_click_redraws_cursor_at_seek_position() -> None:
+    view = SpeedAltitudeView(start_time_s=100.0)
+    view._on_seek = view.update
+    figure = view.build_from_store(_store_context(complete=True))
+    canvas = FigureCanvasAgg(figure)
+    canvas.draw()
+    redraws: list[bool] = []
+    view._time_series_canvas = canvas
+    view._time_series_plot_panel = SimpleNamespace(
+        redraw_animated_cursors=lambda: redraws.append(True) or True
+    )
+    view._connect_time_series_seek()
+
+    axis = figure.axes[0]
+    pixel_x, pixel_y = axis.transData.transform(
+        (0.5, sum(axis.get_ylim()) / 2.0)
+    )
+    click = MouseEvent(
+        "button_press_event",
+        canvas,
+        pixel_x,
+        pixel_y,
+        button=MouseButton.LEFT,
+    )
+    canvas.callbacks.process("button_press_event", click)
+
+    np.testing.assert_array_equal(view.cursor_artists[0].get_xdata(), [0.5, 0.5])
+    assert redraws == [True]
+    view.close()
 
 
 def _store_context(*, complete: bool) -> StoreViewContext:
@@ -147,7 +182,7 @@ def test_speed_altitude_store_view_shares_query_buffers_and_preserves_segments()
     assert "series" not in context.store._tier_interest
 
 
-def test_store_view_without_range_support_reports_full_redraw() -> None:
+def test_store_view_uses_cursor_only_redraw_after_range_change() -> None:
     context = _store_context(complete=True)
     view = SpeedAltitudeView(start_time_s=100.0)
     view.build_from_store(context)
@@ -155,6 +190,9 @@ def test_store_view_without_range_support_reports_full_redraw() -> None:
     view.update(160.0)
 
     assert view.consume_cursor_only_update() is False
+
+    view.update(220.0)
+    assert view.consume_cursor_only_update() is True
 
     view.close()
 

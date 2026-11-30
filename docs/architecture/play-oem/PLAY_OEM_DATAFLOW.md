@@ -85,11 +85,11 @@ and station views do not have non-store data fallbacks. Each load generation own
 `OemDataStore`; a replacement store is installed only after it has usable rows.
 
 The public implementation shape is direct: standard orbit/diagnostic classes own their
-store queries, Matplotlib figures, cursor/range behavior, and wx presentation in modules
-such as `speed_altitude.py`, `rtn.py`, and `state_components.py`, with shared behavior supplied
-by `OrbitTimeSeriesView`, `StoreTimeSeriesView`, and plotting support. Specialized views use
-the same `build_from_store`, `update_from_store`, `set_time_range`, and `close` lifecycle while
-owning native layouts or backend-specific renderers. App construction is centralized in
+store queries and data-specific updates in modules such as `speed_altitude.py`, `rtn.py`,
+and `state_components.py`. `TimeSeriesDataView` centralizes figure/axes setup and wx
+embedding; `OrbitTimeSeriesView` adds the standard status and legend presentation. Specialized
+views use the same `build_from_store`, `update_from_store`, `set_time_range`, and `close`
+lifecycle while owning native layouts or backend-specific renderers. App construction is centralized in
 `player_data_view_factory.py` and `player_3d_data_view_factory.py`, while
 `player_panel_management.py` owns panel resource and replacement lifecycle.
 
