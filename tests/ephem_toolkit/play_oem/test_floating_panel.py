@@ -12,6 +12,39 @@ import pytest
 from ephem_toolkit.play_oem.widgets import PanelCorner, PanelInteraction
 
 
+def test_floating_panel_restores_scroll_after_restoring_focus() -> None:
+    from ephem_toolkit.play_oem.widgets.floating_panel import FloatingPanel
+
+    class Scroller:
+        position = (0, 0)
+
+        def Scroll(self, x: int, y: int) -> None:
+            self.position = (x, y)
+
+    class FocusTarget:
+        def __init__(self, scroller: Scroller) -> None:
+            self.scroller = scroller
+            self.focused = False
+
+        def IsBeingDeleted(self) -> bool:
+            return False
+
+        def SetFocus(self) -> None:
+            self.focused = True
+            self.scroller.position = (0, 80)
+
+    scroller = Scroller()
+    focus_target = FocusTarget(scroller)
+
+    FloatingPanel._restore_focus(
+        cast(Any, focus_target),
+        cast(Any, ((scroller, (0, 0)),)),
+    )
+
+    assert focus_target.focused
+    assert scroller.position == (0, 0)
+
+
 @pytest.fixture(scope="module")
 def wx_app() -> Iterator[Any]:
     import wx
@@ -264,6 +297,69 @@ def test_floating_panel_follows_host_when_scrolled_parent_moves(
     panel.Close()
     frame.Destroy()
     wx_app.Yield()
+
+
+@pytest.mark.skipif(
+    not os.environ.get("DISPLAY"), reason="requires an X display (use xvfb-run)"
+)
+def test_floating_panel_collapse_preserves_host_scroll_position(
+    wx_app: Any,
+) -> None:
+    import wx
+
+    from ephem_toolkit.play_oem.widgets import FloatingPanel
+
+    frame = wx.Frame(None, size=(500, 300))
+    scroller = wx.ScrolledWindow(frame, wx.ID_ANY, style=wx.VSCROLL)
+    scroller.SetScrollRate(0, 10)
+    frame.SetSizer(wx.BoxSizer(wx.VERTICAL))
+    frame.GetSizer().Add(scroller, 1, wx.EXPAND)
+    host = wx.Panel(scroller)
+    host.SetMinSize(wx.Size(400, 800))
+    scroller.SetSizer(wx.BoxSizer(wx.VERTICAL))
+    scroller.GetSizer().Add(host, 0, wx.EXPAND)
+    scroller.FitInside()
+
+    focused_control = wx.TextCtrl(host)
+    focused_control.SetPosition(wx.Point(0, 740))
+    focused_control.SetSize(wx.Size(180, 28))
+    panel = FloatingPanel(host)
+    frame.Show()
+    wx_app.Yield()
+
+    scroll_limit = max(
+        0,
+        scroller.GetScrollRange(wx.VERTICAL)
+        - scroller.GetScrollThumb(wx.VERTICAL),
+    )
+    scroller.Scroll(0, scroll_limit)
+    focused_control.SetFocus()
+    wx_app.Yield()
+    scroller.Scroll(0, 0)
+    wx_app.Yield()
+    assert scroller.GetViewStart()[1] == 0
+
+    panel.Expand()
+    wx_app.Yield()
+
+    class Event:
+        @staticmethod
+        def Skip() -> None:
+            pass
+
+    panel._on_leave(cast(Any, Event()))
+    panel.ScheduleCollapse(delay_ms=1)
+    for _ in range(10):
+        wx.MilliSleep(10)
+        wx_app.Yield()
+
+    assert not panel.IsExpanded()
+    assert scroller.GetViewStart()[1] == 0
+
+    panel.Close()
+    frame.Destroy()
+    wx_app.Yield()
+
 
 @pytest.mark.skipif(
     not os.environ.get("DISPLAY"), reason="requires an X display (use xvfb-run)"

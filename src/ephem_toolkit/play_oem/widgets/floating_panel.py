@@ -369,13 +369,33 @@ class FloatingPanel(wx.Panel):
                 if previous_focus is not None
                 else self._handle
             )
-            wx.CallAfter(self._restore_focus, focus_target)
+            scroll_positions: list[
+                tuple[wx.ScrolledWindow, tuple[int, int]]
+            ] = []
+            window: wx.Window | None = focus_target
+            while window is not None:
+                if isinstance(window, wx.ScrolledWindow):
+                    scroll_positions.append((window, window.GetViewStart()))
+                window = window.GetParent()
+            wx.CallAfter(
+                self._restore_focus,
+                focus_target,
+                tuple(scroll_positions),
+            )
 
-    def _restore_focus(self, focus_target: wx.Window) -> None:
+    @staticmethod
+    def _restore_focus(
+        focus_target: wx.Window,
+        scroll_positions: tuple[
+            tuple[wx.ScrolledWindow, tuple[int, int]], ...
+        ],
+    ) -> None:
         being_deleted = getattr(focus_target, "IsBeingDeleted", None)
         if callable(being_deleted) and being_deleted():
             return
         focus_target.SetFocus()
+        for scroller, position in scroll_positions:
+            scroller.Scroll(*position)
 
     def _focus_expanded_content(self) -> None:
         if not self._expanded:
