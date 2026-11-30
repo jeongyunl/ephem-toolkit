@@ -10,6 +10,7 @@ import wx
 from matplotlib.axes import Axes
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from matplotlib.figure import Figure
+from matplotlib.patches import Polygon
 from matplotlib.ticker import FuncFormatter
 
 from ephem_toolkit.core import time_utils
@@ -130,10 +131,15 @@ class TimeSeriesSnapshot:
     lines: tuple[TimeSeriesLine, ...]
     status: str | None = None
     empty_message: str = "No samples in plot range"
+    highlighted_intervals_s: tuple[tuple[float, float], ...] = ()
 
     def __post_init__(self) -> None:
         axes = tuple(self.axes)
         lines = tuple(self.lines)
+        highlighted_intervals = tuple(
+            (float(start_s), float(end_s))
+            for start_s, end_s in self.highlighted_intervals_s
+        )
         if not axes:
             raise ValueError("time-series snapshot must contain at least one axis")
         if len({axis.key for axis in axes}) != len(axes):
@@ -152,8 +158,20 @@ class TimeSeriesSnapshot:
             raise ValueError(
                 f"snapshot lines reference unknown axis keys: {sorted(unknown_keys)!r}"
             )
+        if any(
+            not np.isfinite(start_s)
+            or not np.isfinite(end_s)
+            or start_s > end_s
+            for start_s, end_s in highlighted_intervals
+        ):
+            raise ValueError("highlighted intervals must have finite ordered bounds")
         object.__setattr__(self, "axes", axes)
         object.__setattr__(self, "lines", lines)
+        object.__setattr__(
+            self,
+            "highlighted_intervals_s",
+            highlighted_intervals,
+        )
 
 
 class TimeSeriesDataProvider(Protocol):
@@ -235,6 +253,7 @@ class GenericTimeSeriesView(
             str,
             tuple[StoreLineSegmentBinding, ...],
         ] = {}
+        self._highlight_artists: tuple[tuple[Polygon, ...], ...] = ()
         self._legend_panel: FloatingMatplotlibLegend | None = None
         self._provider_closed = False
         self._initialize_time_series_wx()
@@ -451,8 +470,33 @@ class GenericTimeSeriesView(
             )
         self._snapshot = snapshot
         next_bindings: dict[str, tuple[StoreLineSegmentBinding, ...]] = {}
+        next_highlights: list[tuple[Polygon, ...]] = []
 
         for axis_index, (axis, spec) in enumerate(zip(self._axes, snapshot.axes)):
+            previous_highlights = (
+                self._highlight_artists[axis_index]
+                if axis_index < len(self._highlight_artists)
+                else ()
+            )
+            for artist in previous_highlights:
+                artist.remove()
+            highlights = []
+            for start_s, end_s in snapshot.highlighted_intervals_s:
+                if start_s == end_s:
+                    continue
+                left = (start_s - self._start_time_s) / self._divisor_s
+                right = (end_s - self._start_time_s) / self._divisor_s
+                highlights.append(
+                    axis.axvspan(
+                        left,
+                        right,
+                        facecolor="#d6e8ff",
+                        edgecolor="none",
+                        alpha=0.45,
+                        zorder=0,
+                    )
+                )
+            next_highlights.append(tuple(highlights))
             axis.set_xlabel("")
             axis.set_ylabel(spec.ylabel)
             axis.grid(True, alpha=0.25)
@@ -522,6 +566,7 @@ class GenericTimeSeriesView(
                 visible=not axis_lines,
             )
         self._line_bindings = next_bindings
+        self._highlight_artists = tuple(next_highlights)
         self._update_legend()
 
     def set_time_range(
@@ -614,6 +659,7 @@ class GenericTimeSeriesView(
             for binding in bindings:
                 binding.clear()
         self._line_bindings.clear()
+        self._highlight_artists = ()
         self._close_time_series_wx()
         if hasattr(self, "_range_xlim_callbacks"):
             for axis, callback_id in getattr(self, "_range_xlim_callbacks", []):

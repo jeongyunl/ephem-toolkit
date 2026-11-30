@@ -198,6 +198,13 @@ class ElevationProfileDataProvider:
                 )
             )
 
+        highlighted_intervals = []
+        for interval in query.value.intervals:
+            interval_start = max(start_s, coverage[0], interval.start_s)
+            interval_end = min(end_s, coverage[1], interval.end_s)
+            if interval_start < interval_end:
+                highlighted_intervals.append((interval_start, interval_end))
+
         if lines:
             mask_left = max(start_s, coverage[0])
             mask_right = min(end_s, coverage[1])
@@ -233,6 +240,7 @@ class ElevationProfileDataProvider:
             lines=tuple(lines),
             status=status,
             empty_message="No elevation samples in plot range",
+            highlighted_intervals_s=tuple(highlighted_intervals),
         )
 
     def status(self, time_s: float) -> str:

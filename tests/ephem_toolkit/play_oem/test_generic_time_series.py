@@ -103,6 +103,12 @@ def test_snapshot_dataclasses_are_immutable_and_validated() -> None:
                 ),
             ),
         )
+    with pytest.raises(ValueError, match="highlighted intervals"):
+        TimeSeriesSnapshot(
+            axes=(TimeSeriesAxisSpec("value", "Value"),),
+            lines=(),
+            highlighted_intervals_s=((2.0, 1.0),),
+        )
 
 
 def test_generic_view_connects_click_to_seek() -> None:
@@ -165,6 +171,40 @@ def test_generic_view_builds_external_lines_and_fixed_limits() -> None:
     assert len(figure.axes[0].lines) >= 3
     view.close()
     assert provider.closed
+
+
+def test_generic_view_highlights_snapshot_intervals_and_refreshes_them() -> None:
+    provider = _Provider(
+        TimeSeriesSnapshot(
+            axes=(TimeSeriesAxisSpec("value", "Value"),),
+            lines=(),
+            highlighted_intervals_s=((120.0, 180.0),),
+        )
+    )
+    view = GenericTimeSeriesView(
+        provider=provider,
+        time_unit=TimeUnit.MINUTES,
+        start_time_s=100.0,
+        coverage=(100.0, 220.0),
+    )
+    figure = view.build(ResolvedTimeRange(100.0, 220.0))
+    assert isinstance(figure, Figure)
+    axis = figure.axes[0]
+    span = view._highlight_artists[0][0]
+    assert span in axis.patches
+    assert span.get_visible()
+    assert span.get_alpha() == 0.45
+    assert axis.get_xlim() == (0.0, 2.0)
+
+    provider._snapshot = TimeSeriesSnapshot(
+        axes=(TimeSeriesAxisSpec("value", "Value"),),
+        lines=(),
+    )
+    view.refresh()
+
+    assert view._highlight_artists == ((),)
+    assert span not in axis.patches
+    view.close()
 
 
 def test_generic_view_formats_x_ticks_as_playback_time_labels() -> None:
@@ -319,6 +359,7 @@ def test_elevation_provider_builds_store_backed_snapshot() -> None:
         station_access=lambda selected, **_kwargs: SimpleNamespace(
             value=SimpleNamespace(
                 profiles=(SimpleNamespace(group=group),),
+                intervals=(SimpleNamespace(start_s=120.0, end_s=200.0),),
             )
         ),
         station_metrics_at=lambda selected, time_s: SimpleNamespace(
@@ -331,12 +372,15 @@ def test_elevation_provider_builds_store_backed_snapshot() -> None:
 
     assert snapshot.axes[0].key == "elevation"
     assert snapshot.axes[0].y_limits == (0.0, 95.0)
+    assert snapshot.highlighted_intervals_s == ((120.0, 200.0),)
     assert len(snapshot.lines) == 2
     assert snapshot.lines[0].label == "North elevation"
     assert snapshot.lines[1].label == "10° mask"
     assert np.isnan(snapshot.lines[0].values[0])
     assert np.isfinite(snapshot.lines[0].values[1:]).all()
     assert snapshot.status == "North · Elevation 25.0°"
+    clipped = provider.snapshot(150.0, 190.0, (100.0, 220.0))
+    assert clipped.highlighted_intervals_s == ((150.0, 190.0),)
 
     provider.set_show_only_above_minimum_elevation(False)
     unfiltered = provider.snapshot(100.0, 220.0, (100.0, 220.0))
@@ -370,6 +414,7 @@ def test_elevation_provider_interpolates_minimum_elevation_crossings() -> None:
         station_access=lambda selected, **_kwargs: SimpleNamespace(
             value=SimpleNamespace(
                 profiles=(SimpleNamespace(group=group),),
+                intervals=(),
             )
         ),
         station_metrics_at=lambda selected, time_s: SimpleNamespace(
@@ -450,6 +495,7 @@ def test_generic_elevation_view_implements_store_lifecycle() -> None:
         station_access=lambda selected, **_kwargs: SimpleNamespace(
             value=SimpleNamespace(
                 profiles=(SimpleNamespace(group=group),),
+                intervals=(),
             )
         ),
         station_metrics_at=lambda selected, time_s: SimpleNamespace(
