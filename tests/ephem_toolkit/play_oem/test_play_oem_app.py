@@ -3601,6 +3601,7 @@ def test_new_data_view_panel_starts_empty_and_can_switch_between_empty_and_a_vie
         ("distance", "Geocentric Distance"),
         ("ground-track", "Ground Track"),
         ("elevation-profile", "Elevation Profile"),
+        ("generic-elevation-profile", "Generic Elevation Profile"),
         ("azimuth-profile", "Azimuth Profile"),
         ("range-profile", "Range Profile"),
         ("pass-list", "Pass List"),

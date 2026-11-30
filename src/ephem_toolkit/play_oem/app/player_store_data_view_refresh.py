@@ -130,6 +130,7 @@ class PlayerStoreViewRefreshMixin:
         if notice.tier == "station-access":
             return {
                 "elevation-profile",
+                "generic-elevation-profile",
                 "azimuth-profile",
                 "range-profile",
                 "pass-list",

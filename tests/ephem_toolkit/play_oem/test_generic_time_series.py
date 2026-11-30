@@ -1,0 +1,339 @@
+"""Tests for the provider-driven generic time-series presentation view."""
+
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+from types import SimpleNamespace
+from typing import Any, cast
+
+import numpy as np
+import pytest
+from matplotlib.axes import Axes
+from matplotlib.backend_bases import MouseButton
+from matplotlib.figure import Figure
+
+from ephem_toolkit.play_oem.time_range import ResolvedTimeRange
+from ephem_toolkit.play_oem.time_unit import TimeUnit
+from ephem_toolkit.play_oem.views.generic_elevation_profile import (
+    ElevationProfileDataProvider,
+    GenericElevationProfileView,
+)
+from ephem_toolkit.play_oem.views.generic_time_series import (
+    GenericTimeSeriesView,
+    TimeSeriesAxisSpec,
+    TimeSeriesLine,
+    TimeSeriesSnapshot,
+)
+
+
+class _Provider:
+    def __init__(self, snapshot: TimeSeriesSnapshot) -> None:
+        self._snapshot = snapshot
+        self.snapshot_calls: list[tuple[float, float, tuple[float, float]]] = []
+        self.status_calls: list[float] = []
+        self.closed = False
+
+    def snapshot(
+        self,
+        start_s: float,
+        end_s: float,
+        coverage: tuple[float, float],
+    ) -> TimeSeriesSnapshot:
+        self.snapshot_calls.append((start_s, end_s, coverage))
+        return self._snapshot
+
+    def status(self, time_s: float) -> str:
+        self.status_calls.append(time_s)
+        return f"Status at {time_s:.1f}"
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _snapshot() -> TimeSeriesSnapshot:
+    return TimeSeriesSnapshot(
+        axes=(
+            TimeSeriesAxisSpec(
+                "value",
+                "Value",
+                title="External series",
+                y_limits=(-2.0, 2.0),
+            ),
+        ),
+        lines=(
+            TimeSeriesLine(
+                "Sine",
+                np.asarray([100.0, 160.0, 220.0]),
+                np.asarray([0.0, 1.0, 0.5]),
+            ),
+            TimeSeriesLine(
+                "Cosine",
+                np.asarray([100.0, 160.0, 220.0]),
+                np.asarray([1.0, 0.0, -0.5]),
+                color="tab:orange",
+                linestyle="--",
+                y_scale=0.5,
+            ),
+        ),
+        status="Ready",
+    )
+
+
+def test_snapshot_dataclasses_are_immutable_and_validated() -> None:
+    snapshot = _snapshot()
+
+    assert snapshot.axes[0].key == "value"
+    assert snapshot.lines[0].times_s.tolist() == [100.0, 160.0, 220.0]
+    with pytest.raises(FrozenInstanceError):
+        snapshot.status = "changed"  # type: ignore[misc]
+
+    with pytest.raises(ValueError, match="equal lengths"):
+        TimeSeriesLine("Bad", np.array([1.0]), np.array([1.0, 2.0]))
+    with pytest.raises(ValueError, match="unknown axis"):
+        TimeSeriesSnapshot(
+            axes=(TimeSeriesAxisSpec("value", "Value"),),
+            lines=(
+                TimeSeriesLine(
+                    "Bad",
+                    np.array([1.0]),
+                    np.array([2.0]),
+                    axis_key="missing",
+                ),
+            ),
+        )
+
+
+def test_generic_view_connects_click_to_seek() -> None:
+    provider = _Provider(_snapshot())
+    sought: list[float] = []
+    callbacks: dict[str, object] = {}
+    view = GenericTimeSeriesView(
+        provider=provider,
+        time_unit=TimeUnit.MINUTES,
+        start_time_s=100.0,
+        coverage=(100.0, 220.0),
+        on_seek=sought.append,
+    )
+    view._time_series_canvas = SimpleNamespace(
+        mpl_connect=lambda _name, callback: (
+            callbacks.__setitem__("click", callback) or 11
+        )
+    )
+    view._time_series_canvas_callback_ids = []
+
+    view._connect_time_series_seek()
+    callback = callbacks["click"]
+    click = SimpleNamespace(
+        button=MouseButton.LEFT,
+        inaxes=SimpleNamespace(
+            _play_oem_seek_enabled=True,
+            _play_oem_time_origin_s=100.0,
+            _play_oem_time_divisor_s=60.0,
+        ),
+        xdata=1.5,
+    )
+    callback(click)  # type: ignore[operator]
+
+    assert sought == [190.0]
+
+
+def test_generic_view_builds_external_lines_and_fixed_limits() -> None:
+    provider = _Provider(_snapshot())
+    view = GenericTimeSeriesView(
+        provider=provider,
+        time_unit=TimeUnit.MINUTES,
+        start_time_s=100.0,
+        coverage=(100.0, 220.0),
+    )
+
+    figure = view.build(
+        ResolvedTimeRange(100.0, 220.0),
+        coverage=(100.0, 220.0),
+    )
+
+    assert isinstance(figure, Figure)
+    assert provider.snapshot_calls == [(100.0, 220.0, (100.0, 220.0))]
+    assert len(figure.axes) == 1
+    assert figure.axes[0].get_ylabel() == "Value"
+    assert figure.axes[0].get_title() == "External series"
+    assert figure.axes[0].get_ylim() == (-2.0, 2.0)
+    assert len(view._line_bindings["value"]) == 2
+    assert len(figure.axes[0].lines) >= 3
+    view.close()
+    assert provider.closed
+
+
+def test_generic_view_refreshes_lines_and_range() -> None:
+    provider = _Provider(_snapshot())
+    view = GenericTimeSeriesView(
+        provider=provider,
+        time_unit=TimeUnit.MINUTES,
+        start_time_s=100.0,
+        coverage=(100.0, 220.0),
+    )
+    figure = view.build(plot_range=ResolvedTimeRange(100.0, 220.0))
+    assert isinstance(figure, Figure)
+    axis = figure.axes[0]
+
+    provider._snapshot = TimeSeriesSnapshot(
+        axes=(TimeSeriesAxisSpec("value", "Updated Value"),),
+        lines=(
+            TimeSeriesLine(
+                "Only",
+                np.asarray([100.0, 220.0]),
+                np.asarray([3.0, 5.0]),
+            ),
+        ),
+        status="Updated",
+    )
+    view.refresh(coverage=(100.0, 220.0))
+
+    assert axis.get_ylabel() == "Updated Value"
+    assert len(view._line_bindings["value"]) == 1
+    assert view._snapshot is provider._snapshot
+
+    view.set_time_range(
+        ResolvedTimeRange(160.0, 220.0),
+        (100.0, 220.0),
+    )
+    assert provider.snapshot_calls[-1] == (160.0, 220.0, (100.0, 220.0))
+    assert axis.get_xlim() == (1.0, 2.0)
+    view.close()
+
+
+def test_generic_view_supports_multiple_axes_and_empty_snapshot() -> None:
+    provider = _Provider(
+        TimeSeriesSnapshot(
+            axes=(
+                TimeSeriesAxisSpec("left", "Left"),
+                TimeSeriesAxisSpec("right", "Right", y_limits=(0.0, 10.0)),
+            ),
+            lines=(
+                TimeSeriesLine(
+                    "Left line",
+                    np.asarray([100.0, 160.0]),
+                    np.asarray([1.0, 2.0]),
+                    axis_key="left",
+                ),
+                TimeSeriesLine(
+                    "Right line",
+                    np.asarray([100.0, 160.0]),
+                    np.asarray([4.0, 8.0]),
+                    axis_key="right",
+                ),
+            ),
+            empty_message="Nothing available",
+        )
+    )
+    view = GenericTimeSeriesView(
+        provider=provider,
+        time_unit=TimeUnit.MINUTES,
+        start_time_s=100.0,
+    )
+    figure = view.build()
+
+    assert isinstance(figure, Figure)
+    assert len(figure.axes) == 2
+    assert all(isinstance(axis, Axes) for axis in figure.axes)
+    assert len(view._line_bindings["left"]) == 1
+    assert len(view._line_bindings["right"]) == 1
+
+    provider._snapshot = TimeSeriesSnapshot(
+        axes=(
+            TimeSeriesAxisSpec("left", "Left"),
+            TimeSeriesAxisSpec("right", "Right"),
+        ),
+        lines=(),
+        empty_message="Nothing available",
+    )
+    view.refresh()
+    assert view._line_bindings["left"] == ()
+    assert view._line_bindings["right"] == ()
+    view.close()
+
+
+def test_elevation_provider_builds_store_backed_snapshot() -> None:
+    from ephem_toolkit.play_oem.ground_stations import GroundStation
+
+    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
+    provider = ElevationProfileDataProvider([station])
+    group = SimpleNamespace(
+        columns=("t", "elevation_deg"),
+        values=np.asarray(
+            [
+                [100.0, 5.0],
+                [160.0, 40.0],
+                [220.0, 15.0],
+            ],
+            dtype=float,
+        ),
+    )
+    context = SimpleNamespace(
+        plot_range=ResolvedTimeRange(100.0, 220.0),
+        coverage=(100.0, 220.0),
+        station_access=lambda selected, **_kwargs: SimpleNamespace(
+            value=SimpleNamespace(
+                profiles=(SimpleNamespace(group=group),),
+            )
+        ),
+        station_metrics_at=lambda selected, time_s: SimpleNamespace(
+            elevation_deg=25.0
+        ),
+    )
+    provider.set_context(context)
+
+    snapshot = provider.snapshot(100.0, 220.0, (100.0, 220.0))
+
+    assert snapshot.axes[0].key == "elevation"
+    assert snapshot.axes[0].y_limits == (0.0, 95.0)
+    assert len(snapshot.lines) == 2
+    assert snapshot.lines[0].label == "North elevation"
+    assert snapshot.lines[1].label == "10° mask"
+    assert snapshot.status == "North · Elevation 25.0°"
+
+
+def test_generic_elevation_view_is_registered_as_a_distinct_view() -> None:
+    assert GenericElevationProfileView.name == "generic-elevation-profile"
+    assert GenericElevationProfileView.label == "Generic Elevation Profile"
+    assert GenericElevationProfileView.group == "access-overview"
+
+
+def test_generic_elevation_view_implements_store_lifecycle() -> None:
+    from ephem_toolkit.play_oem.ground_stations import GroundStation
+
+    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
+    view = GenericElevationProfileView(
+        cast(Any, None),
+        SimpleNamespace(t_start=100.0, t_end=220.0),
+        [station],
+        TimeUnit.MINUTES,
+        oem_loaded=True,
+        on_station_manager=lambda: None,
+    )
+    group = SimpleNamespace(
+        columns=("t", "elevation_deg"),
+        values=np.asarray(
+            [[100.0, 5.0], [160.0, 40.0], [220.0, 15.0]],
+            dtype=float,
+        ),
+    )
+    context = SimpleNamespace(
+        plot_range=ResolvedTimeRange(100.0, 220.0),
+        coverage=(100.0, 220.0),
+        station_access=lambda selected, **_kwargs: SimpleNamespace(
+            value=SimpleNamespace(
+                profiles=(SimpleNamespace(group=group),),
+            )
+        ),
+        station_metrics_at=lambda selected, time_s: SimpleNamespace(
+            elevation_deg=25.0
+        ),
+    )
+
+    content = view.build_from_store(context)
+
+    assert isinstance(content, Figure)
+    assert len(view._line_bindings["elevation"]) == 2
+    view.update_from_store(context)
+    view.update(160.0)
+    view.close()

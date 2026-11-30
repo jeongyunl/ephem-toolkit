@@ -475,9 +475,30 @@ class PlayerApp(
         for data_view_class, opener in data_view_classes:
             self._data_view_registry.register(data_view_class.view_spec(opener))
         station_data_view_names = (
-            ("elevation-profile", "Elevation Profile", "access-overview", self.open_elevation_profile_view),
-            ("azimuth-profile", "Azimuth Profile", "access-overview", self.open_azimuth_profile_view),
-            ("range-profile", "Range Profile", "access-overview", self.open_range_profile_view),
+            (
+                "elevation-profile",
+                "Elevation Profile",
+                "access-overview",
+                self.open_elevation_profile_view,
+            ),
+            (
+                "generic-elevation-profile",
+                "Generic Elevation Profile",
+                "access-overview",
+                self.open_generic_elevation_profile_view,
+            ),
+            (
+                "azimuth-profile",
+                "Azimuth Profile",
+                "access-overview",
+                self.open_azimuth_profile_view,
+            ),
+            (
+                "range-profile",
+                "Range Profile",
+                "access-overview",
+                self.open_range_profile_view,
+            ),
         )
         for name, label, group, opener in station_data_view_names:
             self._data_view_registry.register(

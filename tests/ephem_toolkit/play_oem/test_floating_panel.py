@@ -151,6 +151,11 @@ def test_floating_panel_collapses_expands_and_stays_in_bounds(
     wx_app.Yield()
     wx_app.GetTopWindow()
     assert panel.Close()
+    assert panel.Close()
+    panel.RefreshLayout()
+    panel.Expand()
+    panel.Collapse()
+    wx_app.Yield()
     frame.Destroy()
     wx_app.Yield()
 

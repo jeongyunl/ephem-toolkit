@@ -16,6 +16,7 @@ from ..views import (
     trajectory3d,
 )
 from ..views import ground_station as ground_station_view
+from ..views.generic_elevation_profile import GenericElevationProfileView
 from ..views import (
     ground_station_passes as ground_station_passes_view,
 )
@@ -41,6 +42,31 @@ class PlayerViewFactoryMixin:
     """Create registered data_views using the current playback and OEM context."""
 
     _selected_3d_backend: str | None
+
+    def open_generic_elevation_profile_view(
+        self: PlayerAppState,
+        panel_id: str | None = None,
+        stack: str = "middle",
+        force_replace: bool = False,
+    ) -> None:
+        """Open the provider-backed generic Elevation Profile view."""
+        self._open_data_view(
+            "generic-elevation-profile",
+            lambda panel: GenericElevationProfileView(
+                panel,
+                self.cursor,
+                self._ground_stations,
+                self.time_unit,
+                oem_loaded=self._oem_loaded,
+                on_station_manager=self.workspace.select_ground_stations,
+                on_seek=lambda time_s: self.clock.seek(time_s),
+                selection_context=self._station_analysis_contexts[stack],
+                initial_range=self._resolved_plot_range(),
+            ),
+            panel_id=panel_id,
+            stack=stack,
+            force_replace=force_replace,
+        )
 
     def _open_station_analysis_panel(
         self: PlayerAppState,
