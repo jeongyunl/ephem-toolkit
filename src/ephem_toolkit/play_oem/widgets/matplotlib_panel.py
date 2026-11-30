@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import Any, Optional, cast
 
 import wx
 from matplotlib.artist import Artist
@@ -525,7 +525,8 @@ class MatplotlibWxAggPanel(wx.Panel):
                         cast(Bbox, axes_bounds),
                         decoration_bounds,
                         vertical_decoration_bounds,
-                        cast(Bbox | None, y_label_bounds),
+                        # Python 3.9 compatibility: avoid runtime PEP 604 unions in cast().
+                        cast(Optional[Bbox], y_label_bounds),
                     )
                 )
 
