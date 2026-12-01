@@ -119,7 +119,7 @@ def test_range_lifecycle_support_unifies_range_and_redraw_state() -> None:
         (DirectionChangeView, "direction-change"),
         (GeocentricDistanceView, "distance"),
         (GroundTrackView, "ground-track"),
-        (GroundStationView, "azimuth-profile"),
+        (GroundStationView, "range-profile"),
         (GroundStationPassListView, "pass-list"),
         (GroundStationSkyView, "sky-view"),
         (VTKTrajectory3DView, "trajectory-3d"),

@@ -489,11 +489,7 @@ def test_time_profiles_hide_samples_below_station_elevation_mask() -> None:
     )
     result = StationAccess(station, (), look_angle_profiles=(profile,))
 
-    for panel_type in (
-        "elevation-profile",
-        "azimuth-profile",
-        "range-profile",
-    ):
+    for panel_type in ("range-profile",):
         view: Any = GroundStationAnalysisView(
             cast(Any, None),
             panel_type,
@@ -538,21 +534,13 @@ def test_time_profiles_hide_samples_below_station_elevation_mask() -> None:
             profile.elevations_deg,
         )
         assert np.all(elevation_values[finite] >= station.minimum_elevation_deg)
-        value_columns = {
-            "elevation-profile": profile.elevations_deg,
-            "azimuth-profile": profile.azimuths_deg,
-            "range-profile": profile.slant_ranges_km,
-        }[panel_type]
+        value_columns = profile.slant_ranges_km
         np.testing.assert_allclose(
             values[finite], np.interp(times[finite], profile.times_s, value_columns)
         )
 
-        renderer._mask_filter_control = cast(
-            Any, SimpleNamespace(GetValue=lambda: False)
-        )
-        renderer._on_mask_filter_toggled(cast(Any, None))
-
-        assert not renderer._mask_filter_enabled
+        renderer._mask_filter_enabled = False
+        renderer._draw_profile(result, station)
         assert np.isfinite(renderer._axes.lines[-1].get_ydata()).all()
 
 
@@ -560,7 +548,7 @@ def test_empty_plot_range_does_not_prepare_historical_station_data() -> None:
     station = GroundStation("north", "North Site", 0.0, 0.0, 0.0)
     view: Any = GroundStationAnalysisView(
         cast(Any, None),
-        "elevation-profile",
+        "range-profile",
         cast(Any, SimpleNamespace(t_start=0.0, t_end=30.0)),
         [station],
         TimeUnit.MINUTES,

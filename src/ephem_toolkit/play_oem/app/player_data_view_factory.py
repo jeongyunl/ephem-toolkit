@@ -16,13 +16,14 @@ from ..views import (
     trajectory3d,
 )
 from ..views import ground_station as ground_station_view
-from ..views.elevation_profile import ElevationProfileView
 from ..views import (
     ground_station_passes as ground_station_passes_view,
 )
 from ..views import (
     ground_track as ground_track_view,
 )
+from ..views.azimuth_profile import AzimuthProfileView
+from ..views.elevation_profile import ElevationProfileView
 from ..views.trajectory3d import selection as trajectory3d_selection
 from .player_app_state import PlayerAppState
 
@@ -104,8 +105,23 @@ class PlayerViewFactoryMixin:
         stack: str = "middle",
         force_replace: bool = False,
     ) -> None:
-        self._open_station_analysis_panel(
-            "azimuth-profile", "azimuth-profile", panel_id, stack, force_replace
+        self._open_data_view(
+            "azimuth-profile",
+            lambda panel: AzimuthProfileView(
+                panel,
+                self.cursor,
+                self._ground_stations,
+                self.time_unit,
+                oem_loaded=self._oem_loaded,
+                on_station_manager=self.workspace.select_ground_stations,
+                on_seek=self._seek_from_data_view,
+                selection_context=self._station_analysis_contexts[stack],
+                initial_range=self._resolved_plot_range(),
+                display_time_zone=self._display_time_zone,
+            ),
+            panel_id=panel_id,
+            stack=stack,
+            force_replace=force_replace,
         )
 
     def open_range_profile_view(

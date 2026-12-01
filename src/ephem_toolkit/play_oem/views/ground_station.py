@@ -40,7 +40,7 @@ from .plotting import initialize_time_series_cursor
 from .time_series_support import TimeSeriesWxPanelMixin
 from .time_series_view import TimeSeriesDataView
 
-ANALYSIS_PANEL_MODES = frozenset(("azimuth-profile", "range-profile"))
+ANALYSIS_PANEL_MODES = frozenset(("range-profile",))
 
 
 def _format_profile_tick(time_s: float, display_time_zone: str) -> str:
@@ -488,51 +488,27 @@ class GroundStationProfileRendererBase(
             elevations = profile.elevations_deg[first:stop]
             if not len(times):
                 continue
-            if self.panel_mode == "azimuth-profile":
-                azimuths = profile.azimuths_deg[first:stop]
-                source_values = (
-                    np.column_stack((azimuths, elevations))
-                    if self._mask_filter_enabled
-                    else azimuths
-                )
-                display_times, display_values = sampler.sample(
-                    times,
-                    source_values,
-                    bounds_s=(float(times[0]), float(times[-1])),
-                    max_samples=MAX_DISPLAY_POINTS_PER_SEGMENT,
-                )
-                display_values = np.asarray(display_values)
-                if display_values.ndim == 2:
-                    below_mask = display_values[:, 1] < station.minimum_elevation_deg
-                    display_values[below_mask, 0] = np.nan
-                    display_values = display_values[:, 0]
-                display_values = np.asarray(display_values, dtype=float).copy()
-                breaks = np.flatnonzero(
-                    np.abs(np.diff(display_values)) > 180.0
-                ) + 1
-                display_values[breaks] = np.nan
-            else:
-                ranges = profile.slant_ranges_km
-                if ranges is None:
-                    continue
-                ranges = ranges[first:stop]
-                source_values = (
-                    np.column_stack((ranges, elevations))
-                    if self._mask_filter_enabled
-                    else ranges
-                )
-                display_times, display_values = sampler.sample(
-                    times,
-                    source_values,
-                    bounds_s=(float(times[0]), float(times[-1])),
-                    max_samples=MAX_DISPLAY_POINTS_PER_SEGMENT,
-                )
-                display_values = np.asarray(display_values)
-                if display_values.ndim == 2:
-                    below_mask = display_values[:, 1] < station.minimum_elevation_deg
-                    display_values[below_mask, 0] = np.nan
-                    display_values = display_values[:, 0]
-                display_values = np.asarray(display_values, dtype=float).copy()
+            ranges = profile.slant_ranges_km
+            if ranges is None:
+                continue
+            ranges = ranges[first:stop]
+            source_values = (
+                np.column_stack((ranges, elevations))
+                if self._mask_filter_enabled
+                else ranges
+            )
+            display_times, display_values = sampler.sample(
+                times,
+                source_values,
+                bounds_s=(float(times[0]), float(times[-1])),
+                max_samples=MAX_DISPLAY_POINTS_PER_SEGMENT,
+            )
+            display_values = np.asarray(display_values)
+            if display_values.ndim == 2:
+                below_mask = display_values[:, 1] < station.minimum_elevation_deg
+                display_values[below_mask, 0] = np.nan
+                display_values = display_values[:, 0]
+            display_values = np.asarray(display_values, dtype=float).copy()
             profile_segments.append(
                 (
                     self._axis_times(display_times),
@@ -572,10 +548,7 @@ class GroundStationProfileRendererBase(
                 self._current_time_s,
             )
             if metrics is not None:
-                if self.status_metric == "Azimuth":
-                    value = metrics.azimuth_deg
-                else:
-                    value = metrics.slant_range_km
+                value = metrics.slant_range_km
                 message = (
                     f"{station.name} · {self.status_metric} "
                     f"{value:.1f}{self.status_unit}"
@@ -610,17 +583,6 @@ class GroundStationProfileRendererBase(
             self._set_time_series_status(message)
 
 
-class AzimuthProfileRenderer(GroundStationProfileRendererBase):
-    """Updated Azimuth Profile renderer."""
-
-    panel_mode = "azimuth-profile"
-    panel_label = "Azimuth Profile"
-    y_label = "Azimuth (degrees)"
-    y_limits = (0.0, 360.0)
-    status_metric = "Azimuth"
-    status_unit = "°"
-
-
 class RangeProfileRenderer(GroundStationProfileRendererBase):
     """Updated Range Profile renderer."""
 
@@ -643,7 +605,6 @@ class GroundStationView(
         str,
         type[GroundStationPanelRenderer],
     ] = {
-        "azimuth-profile": AzimuthProfileRenderer,
         "range-profile": RangeProfileRenderer,
     }
 
@@ -712,7 +673,6 @@ class GroundStationView(
         selection_context: StationAnalysisContext,
     ) -> GroundStationPanelRenderer:
         renderer_types = {
-            "azimuth-profile": AzimuthProfileRenderer,
             "range-profile": RangeProfileRenderer,
         }
         renderer_type = renderer_types[self._panel_mode]
