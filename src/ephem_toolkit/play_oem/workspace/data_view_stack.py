@@ -75,6 +75,8 @@ class _DataViewStackState(Protocol):
 
     def _on_stack_scroll(self, stack: str, event: wx.ScrollWinEvent) -> None: ...
 
+    def _on_stack_child_focus(self, stack: str, event: wx.ChildFocusEvent) -> None: ...
+
     def _flush_visible_data_view_redraws(self, stack: str) -> None: ...
 
     def _on_stack_size(self, stack: str, event: wx.SizeEvent) -> None: ...
@@ -850,6 +852,10 @@ class DataViewStackMixin:
             lambda event, stack=stack: self._on_stack_scroll(stack, event),
         )
         stack_scroller.Bind(
+            wx.EVT_CHILD_FOCUS,
+            lambda event, stack=stack: self._on_stack_child_focus(stack, event),
+        )
+        stack_scroller.Bind(
             wx.EVT_SIZE,
             lambda event, stack=stack: self._on_stack_size(stack, event),
         )
@@ -859,6 +865,13 @@ class DataViewStackMixin:
         self._stack_bottom_splitters[stack] = None
         self._empty_panels[stack] = empty_state_panel
         return stack_scroller
+
+    def _on_stack_child_focus(
+        self: _DataViewStackState, stack: str, event: wx.ChildFocusEvent
+    ) -> None:
+        # Do not scroll the oversized blank pane fully into view on focus.
+        if event.GetWindow() is not self._stack_bottom_panels[stack]:
+            event.Skip()
 
     def _request_add_data_view(self: _DataViewStackState, stack: str) -> None:
         if self._on_add_data_view is None:

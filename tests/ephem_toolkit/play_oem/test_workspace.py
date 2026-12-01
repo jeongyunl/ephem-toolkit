@@ -1580,6 +1580,35 @@ def test_nested_splitter_minimum_allows_middle_panel_to_shrink_after_growth(
     assert result._data_view_panel_heights[panels[2]] == original
 
 
+@pytest.mark.parametrize("stack_name", ["middle", "right"])
+def test_stack_focus_ignores_only_current_bottom_pane(
+    monkeypatch: pytest.MonkeyPatch, stack_name: str
+) -> None:
+    class FocusEvent(FakeEvent):
+        def __init__(self, target) -> None:
+            super().__init__()
+            self.target = target
+
+        def GetWindow(self):
+            return self.target
+
+    result, _seeks, _frame = make_workspace(monkeypatch)
+    stack = result._stack_windows[stack_name]
+    previous_bottom = None
+    for index in range(2):
+        panel = FakeGraphPanel(stack, f"panel-{index}")
+        result.add_data_view_panel(panel, stack_name)
+        bottom = result._stack_bottom_panels[stack_name]
+        targets = [(bottom, False), (panel, True)]
+        if previous_bottom is not None:
+            targets.append((previous_bottom, True))
+        for target, should_skip in targets:
+            event = FocusEvent(target)
+            stack.bindings[workspace.wx.EVT_CHILD_FOCUS](event)
+            assert event.skipped is should_skip
+        previous_bottom = bottom
+
+
 def test_empty_bottom_panel_extends_scroll_range_past_data_views(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2032,3 +2061,51 @@ def test_unloading_oem_dismisses_timeline_tooltip(monkeypatch) -> None:
 
     assert not result.timeline_slider.IsEnabled()
     assert dismissed == [True]
+
+
+@pytest.mark.parametrize("panel_count", [1, 2])
+def test_bottom_pane_focus_preserves_native_stack_scroll(panel_count: int) -> None:
+    import sys
+
+    import wx
+
+    if sys.platform != "darwin" or not wx.App.IsDisplayAvailable():
+        pytest.skip("requires a macOS wx display")
+
+    class TestPanel(wx.Panel):
+        def request_redraw(self) -> None:
+            pass
+
+    app = wx.App.Get() or wx.App(False)
+    frame = wx.Frame(None, size=(1000, 850))
+    result = core.Workspace(frame, lambda _time: None, timeline_enabled=False)
+    try:
+        panels = []
+        for _ in range(panel_count):
+            panel = TestPanel(result.main_stack, size=(500, 220))
+            result.add_data_view_panel(cast(Any, panel))
+            panels.append(panel)
+        frame.Show()
+        frame.Raise()
+        for _ in range(10):
+            wx.MilliSleep(20)
+            app.Yield()
+
+        stack = result.main_stack
+        bottom = result._stack_bottom_panels["middle"]
+        limit = stack.GetScrollRange(wx.VERTICAL) - stack.GetScrollThumb(wx.VERTICAL)
+        assert limit > 1
+        stack.Scroll(0, limit // 2)
+        app.Yield()
+        before = stack.GetViewStart()
+        bottom.SetFocus()
+        app.Yield()
+        assert stack.GetViewStart() == before
+
+        panels[0].SetFocus()
+        app.Yield()
+        assert stack.GetViewStart()[1] < before[1]
+    finally:
+        result.close()
+        frame.Destroy()
+        app.Yield()
