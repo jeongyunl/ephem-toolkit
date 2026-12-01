@@ -15,7 +15,6 @@ from ..views import (
     state_components,
     trajectory3d,
 )
-from ..views import ground_station as ground_station_view
 from ..views import (
     ground_station_passes as ground_station_passes_view,
 )
@@ -24,6 +23,7 @@ from ..views import (
 )
 from ..views.azimuth_profile import AzimuthProfileView
 from ..views.elevation_profile import ElevationProfileView
+from ..views.range_profile import RangeProfileView
 from ..views.trajectory3d import selection as trajectory3d_selection
 from .player_app_state import PlayerAppState
 
@@ -70,35 +70,6 @@ class PlayerViewFactoryMixin:
             force_replace=force_replace,
         )
 
-    def _open_station_analysis_panel(
-        self: PlayerAppState,
-        name: str,
-        panel_type: str,
-        panel_id: str | None,
-        stack: str,
-        force_replace: bool,
-    ) -> None:
-        self._open_data_view(
-            name,
-            lambda panel: ground_station_view.GroundStationView(
-                panel,
-                panel_type,
-                self.cursor,
-                self._ground_stations,
-                self.time_unit,
-                self.object_name,
-                oem_loaded=self._oem_loaded,
-                on_station_manager=self.workspace.select_ground_stations,
-                on_seek=self._seek_from_data_view,
-                selection_context=self._station_analysis_contexts[stack],
-                initial_range=self._resolved_plot_range(),
-                display_time_zone=self._display_time_zone,
-            ),
-            panel_id=panel_id,
-            stack=stack,
-            force_replace=force_replace,
-        )
-
     def open_azimuth_profile_view(
         self: PlayerAppState,
         panel_id: str | None = None,
@@ -130,8 +101,23 @@ class PlayerViewFactoryMixin:
         stack: str = "middle",
         force_replace: bool = False,
     ) -> None:
-        self._open_station_analysis_panel(
-            "range-profile", "range-profile", panel_id, stack, force_replace
+        self._open_data_view(
+            "range-profile",
+            lambda panel: RangeProfileView(
+                panel,
+                self.cursor,
+                self._ground_stations,
+                self.time_unit,
+                oem_loaded=self._oem_loaded,
+                on_station_manager=self.workspace.select_ground_stations,
+                on_seek=self._seek_from_data_view,
+                selection_context=self._station_analysis_contexts[stack],
+                initial_range=self._resolved_plot_range(),
+                display_time_zone=self._display_time_zone,
+            ),
+            panel_id=panel_id,
+            stack=stack,
+            force_replace=force_replace,
         )
 
     def _resolved_plot_range(

@@ -276,15 +276,6 @@ class PlayerAppState(
 ):
     """Application data and operations required by the extracted mixins."""
 
-    def _open_station_analysis_panel(
-        self,
-        name: str,
-        panel_type: str,
-        panel_id: str | None,
-        stack: str,
-        force_replace: bool,
-    ) -> None: ...
-
     def _should_suppress_partial_store_view_refresh(self) -> bool: ...
 
     clock: clock.PlaybackClock

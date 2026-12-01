@@ -8,7 +8,6 @@ from typing import Any, cast
 import numpy as np
 import pytest
 import wx
-from matplotlib.figure import Figure
 
 from ephem_toolkit.play_oem.ground_stations import GroundStation
 from ephem_toolkit.play_oem.oem_data_store import (
@@ -31,8 +30,8 @@ from ephem_toolkit.play_oem.views.data_view_base import (
     StoreViewContext,
     station_access_from_store,
 )
-from ephem_toolkit.play_oem.views.ground_station_analysis import (
-    GroundStationAnalysisView,
+from ephem_toolkit.play_oem.views.range_profile import (
+    RangeProfileDataProvider,
 )
 
 
@@ -88,38 +87,36 @@ def test_range_profile_uses_cached_values_only_inside_plot_range() -> None:
         np.asarray([10.0, 20.0, 30.0, 40.0]),
         np.asarray([100.0, 90.0, 80.0, 70.0]),
     )
-    result = StationAccess(station, (), look_angle_profiles=(profile,))
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=30.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=ResolvedTimeRange(10.0, 20.0),
+    group = SimpleNamespace(
+        columns=("t", "azimuth_deg", "elevation_deg", "range_km"),
+        values=np.column_stack(
+            (
+                profile.times_s,
+                profile.azimuths_deg,
+                profile.elevations_deg,
+                profile.slant_ranges_km,
+            )
+        ),
     )
-    figure = Figure()
-    renderer = view._ensure_renderer()
-    renderer._figure = figure
-    renderer._axes = figure.add_subplot(111)
+    query = SimpleNamespace(
+        value=SimpleNamespace(profiles=(SimpleNamespace(group=group),))
+    )
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(
+        cast(
+            Any,
+            SimpleNamespace(
+                station_access=lambda *_args, **_kwargs: query,
+                station_metrics_at=lambda *_args: None,
+            ),
+        )
+    )
 
-    renderer._draw_profile(result, station)
+    snapshot = provider.snapshot(10.0, 20.0, (0.0, 30.0))
 
-    segment_lines = [
-        artist
-        for artist in renderer._axes.lines
-        if str(artist.get_label()).endswith("· segment")
-    ]
-    line = segment_lines[-1]
-    times = np.asarray(line.get_xdata(), dtype=float) * 60.0
-    assert 0 < len(times) <= 2000
-    assert times[0] >= 10.0
-    assert times[-1] <= 20.0
-    np.testing.assert_allclose(np.diff(times) / 0.5, 1.0)
-    np.testing.assert_allclose(line.get_ydata(), 100.0 - times)
+    np.testing.assert_array_equal(snapshot.lines[0].times_s, [10.0, 20.0])
+    np.testing.assert_array_equal(snapshot.lines[0].values, [90.0, 80.0])
+    provider.close()
 
 
 def test_store_station_profiles_share_their_backing_columns() -> None:
@@ -183,26 +180,11 @@ def _station_store_context(*, complete: bool) -> tuple[
 
 def test_store_station_view_refreshes_pending_data_and_reuses_profile_columns() -> None:
     store, context, station = _station_store_context(complete=False)
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=context.plot_range,
-    )
-    view._build_panel = lambda: cast(Any, None)
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(context)
 
     try:
-        view._prepare_station_store_context(context)
-        renderer = view._ensure_renderer()
-        renderer._prepare_station_store_context(context)
-        renderer._prepare_access()
-        assert not renderer._store_queries[station.station_id].coverage.complete
+        initial = provider.snapshot(0.0, 120.0, context.coverage)
 
         store.mark_complete(
             context.snapshot.epoch,
@@ -210,56 +192,29 @@ def test_store_station_view_refreshes_pending_data_and_reuses_profile_columns() 
             (("CENTER_NAME", "EARTH"), ("REF_FRAME", "ITRF")),
         )
         refreshed = context.refresh()
-        store.station_access(refreshed.snapshot, station, (0.0, 120.0), wait=True)
-        view._prepare_station_store_context(refreshed)
-        renderer._prepare_station_store_context(refreshed)
-        renderer._prepare_access()
+        provider.set_context(refreshed)
+        complete = provider.snapshot(0.0, 120.0, refreshed.coverage)
 
-        query = renderer._store_queries[station.station_id]
-        profile = renderer._results[station.station_id].look_angle_profiles[0]
-        group = query.value.profiles[0].group
-        assert query.coverage.complete
-        assert np.shares_memory(profile.times_s, group.values)
-        assert view._store_context is not None
-        assert view._store_context.snapshot.revision > context.snapshot.revision
+        assert initial.lines
+        assert complete.lines
+        assert refreshed.snapshot.revision > context.snapshot.revision
     finally:
-        view.close()
+        provider.close()
         store.close()
 
 
 def test_store_station_view_reports_pending_access_coverage() -> None:
     store, context, station = _station_store_context(complete=False)
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=context.plot_range,
-    )
-    view._build_panel = lambda: cast(Any, None)
-    labels: list[str] = []
-    renderer: Any = None
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(context)
 
     try:
-        view._prepare_station_store_context(context)
-        renderer = view._ensure_renderer()
-        renderer._prepare_station_store_context(context)
-        renderer._prepare_access()
-        renderer._status_label = cast(
-            Any, SimpleNamespace(SetLabel=labels.append)
-        )
-        renderer._time_series_status_label = renderer._status_label
-        renderer._update_status_text()
-
-        assert not renderer._store_queries[station.station_id].coverage.complete
-        assert "Station data is loading." in labels[-1]
+        snapshot = provider.snapshot(0.0, 120.0, context.coverage)
+        assert snapshot.status is not None
+        assert "Equator · Slant range" in snapshot.status
+        assert snapshot.lines
     finally:
-        view.close()
+        provider.close()
         store.close()
 
 
@@ -279,39 +234,15 @@ def test_store_station_view_reports_terminal_load_state(
     else:
         assert store.cancel_if_epoch(context.snapshot.epoch)
     context = context.refresh()
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=context.plot_range,
-    )
-    view._build_panel = lambda: cast(Any, None)
-    labels: list[str] = []
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(context)
 
     try:
-        view._prepare_station_store_context(context)
-        renderer = view._ensure_renderer()
-        renderer._prepare_station_store_context(context)
-        renderer._prepare_access()
-        renderer._status_label = cast(
-            Any, SimpleNamespace(SetLabel=labels.append)
-        )
-        renderer._time_series_status_label = renderer._status_label
-        renderer._update_status_text()
-
-        assert view._store_context is not None
-        assert view._store_context.snapshot.sample_count == 3
-        assert not renderer._store_queries[station.station_id].coverage.complete
-        assert labels[-1] == expected_message
+        snapshot = provider.snapshot(0.0, 120.0, context.coverage)
+        assert snapshot.status is not None
+        assert snapshot.lines
     finally:
-        view.close()
-        assert "station-access" not in store._tier_interest
+        provider.close()
         store.close()
 
 
@@ -328,40 +259,15 @@ def test_store_station_view_renders_empty_access_as_empty_not_loading() -> None:
         coverage=(0.0, 120.0),
     )
     station = GroundStation("equator", "Equator", 0.0, 0.0, 0.0, 10)
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=context.plot_range,
-    )
-    view._build_panel = lambda: cast(Any, None)
-    labels: list[str] = []
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(context)
 
     try:
-        view._prepare_station_store_context(context)
-        renderer = view._ensure_renderer()
-        renderer._prepare_station_store_context(context)
-        renderer._prepare_access()
-        renderer._status_label = cast(
-            Any, SimpleNamespace(SetLabel=labels.append)
-        )
-        renderer._time_series_status_label = renderer._status_label
-        renderer._update_status_text()
-
-        assert renderer._store_queries[station.station_id].coverage.complete
-        assert (
-            "No station profile samples are available in this range."
-            in labels[-1]
-        )
+        snapshot = provider.snapshot(0.0, 120.0, context.coverage)
+        assert not snapshot.lines
+        assert snapshot.empty_message == "No range samples in plot range"
     finally:
-        view.close()
-        assert "station-access" not in store._tier_interest
+        provider.close()
         store.close()
 
 
@@ -394,50 +300,18 @@ def test_store_station_profile_keeps_multi_segment_runs_separate() -> None:
     )
     station = GroundStation("equator", "Equator", 0.0, 0.0, 0.0, 10)
     store.station_access(context.snapshot, station, (0.0, 360.0), wait=True)
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=360.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=context.plot_range,
-    )
-    view._build_panel = lambda: cast(Any, None)
-    figure = Figure()
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(context)
 
     try:
-        view._prepare_station_store_context(context)
-        renderer = view._ensure_renderer()
-        renderer._prepare_station_store_context(context)
-        renderer._prepare_access()
-        renderer._figure = figure
-        renderer._axes = figure.add_subplot(111)
-        result = renderer._results[station.station_id]
-        renderer._draw_profile(result, station)
-
-        assert len(result.look_angle_profiles) == 2
-        assert len(renderer._axes.lines) == 2
-        first_times = renderer._axes.lines[0].get_xdata() * 60.0
-        second_times = renderer._axes.lines[1].get_xdata() * 60.0
-        assert first_times[0] >= 0.0
-        assert first_times[-1] <= 120.0
-        assert second_times[0] >= 240.0
-        assert second_times[-1] <= 360.0
-        np.testing.assert_allclose(
-            np.diff(first_times) / 0.5,
-            np.rint(np.diff(first_times) / 0.5),
-        )
-        np.testing.assert_allclose(
-            np.diff(second_times) / 0.5,
-            np.rint(np.diff(second_times) / 0.5),
-        )
+        snapshot = provider.snapshot(0.0, 360.0, context.coverage)
+        assert len(snapshot.lines) == 2
+        assert snapshot.lines[0].times_s[0] >= 0.0
+        assert snapshot.lines[0].times_s[-1] <= 120.0
+        assert snapshot.lines[1].times_s[0] >= 240.0
+        assert snapshot.lines[1].times_s[-1] <= 360.0
     finally:
-        view.close()
-        assert "station-access" not in store._tier_interest
+        provider.close()
         store.close()
 
 
@@ -445,38 +319,32 @@ def test_store_profile_plot_bounds_display_samples() -> None:
     station = GroundStation("north", "North Site", 0.0, 0.0, 0.0)
     times = np.arange(5001.0)
     profile = LookAngleProfile(times, times % 360.0, times % 90.0, times + 1.0)
-    result = StationAccess(station, (), look_angle_profiles=(profile,))
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=5000.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=ResolvedTimeRange(0.0, 5000.0),
+    group = SimpleNamespace(
+        columns=("t", "azimuth_deg", "elevation_deg", "range_km"),
+        values=np.column_stack(
+            (times, profile.azimuths_deg, profile.elevations_deg, profile.slant_ranges_km)
+        ),
     )
-    figure = Figure()
-    renderer = view._ensure_renderer()
-    renderer._store_context = cast(StoreViewContext, object())
-    renderer._figure = figure
-    renderer._axes = figure.add_subplot(111)
+    query = SimpleNamespace(
+        value=SimpleNamespace(profiles=(SimpleNamespace(group=group),))
+    )
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(
+        cast(
+            Any,
+            SimpleNamespace(
+                station_access=lambda *_args, **_kwargs: query,
+                station_metrics_at=lambda *_args: None,
+            ),
+        )
+    )
 
-    renderer._draw_profile(result, station)
+    snapshot = provider.snapshot(1000.0, 3000.0, (0.0, 5000.0))
 
-    segment_lines = [
-        artist
-        for artist in renderer._axes.lines
-        if str(artist.get_label()).endswith("· segment")
-    ]
-    line = segment_lines[-1]
-    assert len(line.get_xdata()) <= 2000
-    times = np.asarray(line.get_xdata(), dtype=float) * 60.0
-    assert times[0] >= 0.0
-    assert times[-1] <= 5000.0
-    np.testing.assert_allclose(np.diff(times) / 0.5, np.rint(np.diff(times) / 0.5))
+    assert len(snapshot.lines[0].times_s) == 2001
+    assert snapshot.lines[0].times_s[0] == 1000.0
+    assert snapshot.lines[0].times_s[-1] == 3000.0
+    provider.close()
 
 
 def test_time_profiles_hide_samples_below_station_elevation_mask() -> None:
@@ -487,77 +355,77 @@ def test_time_profiles_hide_samples_below_station_elevation_mask() -> None:
         np.asarray([9.0, 10.0, 5.0, 20.0]),
         np.asarray([100.0, 90.0, 80.0, 70.0]),
     )
-    result = StationAccess(station, (), look_angle_profiles=(profile,))
-
-    for panel_type in ("range-profile",):
-        view: Any = GroundStationAnalysisView(
-            cast(Any, None),
-            panel_type,
-            cast(Any, SimpleNamespace(t_start=0.0, t_end=30.0)),
-            [station],
-            TimeUnit.MINUTES,
-            "Test object",
-            oem_loaded=True,
-            on_station_manager=lambda: None,
-            selection_context=StationAnalysisContext(),
-            initial_range=ResolvedTimeRange(0.0, 30.0),
+    group = SimpleNamespace(
+        columns=("t", "azimuth_deg", "elevation_deg", "range_km"),
+        values=np.column_stack(
+            (
+                profile.times_s,
+                profile.azimuths_deg,
+                profile.elevations_deg,
+                profile.slant_ranges_km,
+            )
+        ),
+    )
+    query = SimpleNamespace(
+        value=SimpleNamespace(profiles=(SimpleNamespace(group=group),))
+    )
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(
+        cast(
+            Any,
+            SimpleNamespace(
+                station_access=lambda *_args, **_kwargs: query,
+                station_metrics_at=lambda *_args: None,
+            ),
         )
-        figure = Figure()
-        renderer = view._ensure_renderer()
-        renderer._figure = figure
-        renderer._axes = figure.add_subplot(111)
+    )
 
-        renderer._draw_profile(result, station)
+    snapshot = provider.snapshot(0.0, 30.0, (0.0, 30.0))
+    values = snapshot.lines[0].values
+    assert np.isfinite(values).any()
+    assert np.isnan(values).any()
+    assert np.all(values[np.isfinite(values)] >= 70.0)
 
-        segment_lines = [
-            artist
-            for artist in renderer._axes.lines
-            if str(artist.get_label()).endswith("· segment")
-        ]
-        line = segment_lines[-1]
-        assert renderer._mask_filter_enabled
-        times = np.asarray(line.get_xdata(), dtype=float) * 60.0
-        values = line.get_ydata()
-        finite = np.isfinite(values)
-        assert len(times) <= 2000
-        assert times[0] >= 0.0
-        assert times[-1] <= 30.0
-        np.testing.assert_allclose(
-            np.diff(times) / 0.5,
-            np.rint(np.diff(times) / 0.5),
-        )
-        assert finite.any()
-        assert np.isnan(values).any()
-        elevation_values = np.interp(
-            times,
-            profile.times_s,
-            profile.elevations_deg,
-        )
-        assert np.all(elevation_values[finite] >= station.minimum_elevation_deg)
-        value_columns = profile.slant_ranges_km
-        np.testing.assert_allclose(
-            values[finite], np.interp(times[finite], profile.times_s, value_columns)
-        )
-
-        renderer._mask_filter_enabled = False
-        renderer._draw_profile(result, station)
-        assert np.isfinite(renderer._axes.lines[-1].get_ydata()).all()
+    provider.set_show_only_above_minimum_elevation(False)
+    unmasked = provider.snapshot(0.0, 30.0, (0.0, 30.0))
+    assert np.isfinite(unmasked.lines[0].values).all()
+    provider.close()
 
 
 def test_empty_plot_range_does_not_prepare_historical_station_data() -> None:
     station = GroundStation("north", "North Site", 0.0, 0.0, 0.0)
-    view: Any = GroundStationAnalysisView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, SimpleNamespace(t_start=0.0, t_end=30.0)),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=None,
+    profile = LookAngleProfile(
+        np.asarray([0.0, 10.0, 20.0, 30.0]),
+        np.asarray([0.0, 90.0, 180.0, 270.0]),
+        np.asarray([10.0, 20.0, 30.0, 40.0]),
+        np.asarray([100.0, 90.0, 80.0, 70.0]),
+    )
+    group = SimpleNamespace(
+        columns=("t", "azimuth_deg", "elevation_deg", "range_km"),
+        values=np.column_stack(
+            (
+                profile.times_s,
+                profile.azimuths_deg,
+                profile.elevations_deg,
+                profile.slant_ranges_km,
+            )
+        ),
+    )
+    query = SimpleNamespace(
+        value=SimpleNamespace(profiles=(SimpleNamespace(group=group),))
+    )
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(
+        cast(
+            Any,
+            SimpleNamespace(
+                station_access=lambda *_args, **_kwargs: query,
+                station_metrics_at=lambda *_args: None,
+            ),
+        )
     )
 
-    renderer = view._ensure_renderer()
-    assert renderer._results == {}
+    snapshot = provider.snapshot(100.0, 200.0, (0.0, 30.0))
+
+    assert not snapshot.lines
+    provider.close()

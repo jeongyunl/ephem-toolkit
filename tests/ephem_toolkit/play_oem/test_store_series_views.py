@@ -23,12 +23,12 @@ from ephem_toolkit.play_oem.views.data_view_base import (
 )
 from ephem_toolkit.play_oem.views.direction_change import DirectionChangeView
 from ephem_toolkit.play_oem.views.distance import GeocentricDistanceView
-from ephem_toolkit.play_oem.views.ground_station import GroundStationView
 from ephem_toolkit.play_oem.views.ground_station_passes import (
     GroundStationPassListView,
     GroundStationSkyView,
 )
 from ephem_toolkit.play_oem.views.ground_track import GroundTrackView
+from ephem_toolkit.play_oem.views.range_profile import RangeProfileView
 from ephem_toolkit.play_oem.views.rtn import RtnDeltaView
 from ephem_toolkit.play_oem.views.speed_altitude import SpeedAltitudeView
 from ephem_toolkit.play_oem.views.state_components import StateComponentsView
@@ -119,7 +119,7 @@ def test_range_lifecycle_support_unifies_range_and_redraw_state() -> None:
         (DirectionChangeView, "direction-change"),
         (GeocentricDistanceView, "distance"),
         (GroundTrackView, "ground-track"),
-        (GroundStationView, "range-profile"),
+        (RangeProfileView, "range-profile"),
         (GroundStationPassListView, "pass-list"),
         (GroundStationSkyView, "sky-view"),
         (VTKTrajectory3DView, "trajectory-3d"),

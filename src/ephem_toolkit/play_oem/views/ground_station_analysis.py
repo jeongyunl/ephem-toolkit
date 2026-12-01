@@ -1,7 +1,7 @@
-"""Compatibility import for the unified ground-station view."""
+"""Compatibility import for the provider-backed Range Profile view."""
 
-from .ground_station import GroundStationView
+from .range_profile import RangeProfileView
 
-GroundStationAnalysisView = GroundStationView
+GroundStationAnalysisView = RangeProfileView
 
 __all__ = ["GroundStationAnalysisView"]

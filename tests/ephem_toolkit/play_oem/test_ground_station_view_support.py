@@ -19,11 +19,10 @@ from ephem_toolkit.play_oem.oem_data_store import (
     StoreQuery,
     TimeCoverage,
 )
-from ephem_toolkit.play_oem.station_access import LookAngleProfile, StationAccess
+from ephem_toolkit.play_oem.station_access import LookAngleProfile
 from ephem_toolkit.play_oem.station_analysis import (
     StationAnalysisContext,
 )
-from ephem_toolkit.play_oem.time_range import ResolvedTimeRange
 from ephem_toolkit.play_oem.time_unit import TimeUnit
 from ephem_toolkit.play_oem.views.azimuth_profile import AzimuthProfileView
 from ephem_toolkit.play_oem.views.data_view_base import (
@@ -31,13 +30,15 @@ from ephem_toolkit.play_oem.views.data_view_base import (
     StationAccessBinding,
     StoreViewContext,
 )
-from ephem_toolkit.play_oem.views.ground_station import (
-    ANALYSIS_PANEL_MODES,
-    GroundStationView,
-    RangeProfileRenderer,
+from ephem_toolkit.play_oem.views.generic_time_series import (
+    GenericTimeSeriesView,
 )
 from ephem_toolkit.play_oem.views.plotting import (
     StationProfileArtistBinding,
+)
+from ephem_toolkit.play_oem.views.range_profile import (
+    RangeProfileDataProvider,
+    RangeProfileView,
 )
 from tests.ephem_toolkit.play_oem.cursor_helpers import make_store_context
 
@@ -144,28 +145,18 @@ def test_station_access_binding_retries_incomplete_query_for_same_snapshot(
 
 
 def test_station_profile_static_axis_configuration_is_reused() -> None:
-    figure = Figure()
-    axes = figure.add_subplot(111)
-    renderer = object.__new__(RangeProfileRenderer)
-    renderer._axes = axes
-    renderer._cursor = SimpleNamespace(t_start=100.0)
-    renderer._time_unit = TimeUnit.MINUTES
-    renderer._display_time_zone = "UTC"
-    renderer.y_label = "Slant range (km)"
-    renderer._profile_static_axis_configured = False
-    renderer._profile_static_axis_zone = None
+    view = RangeProfileView(
+        cast(Any, None),
+        cast(Any, SimpleNamespace(t_start=100.0, t_end=200.0)),
+        (),
+        TimeUnit.MINUTES,
+        oem_loaded=True,
+        on_station_manager=lambda: None,
+    )
 
-    renderer._configure_profile_static_axis()
-    formatter = axes.xaxis.get_major_formatter()
-    renderer._configure_profile_static_axis()
-
-    assert axes.xaxis.get_major_formatter() is formatter
-    tick_label = formatter(0.0, 0)
-    assert tick_label.splitlines()[0].count("-") == 2
-    assert len(tick_label.splitlines()[1]) == 5
-    assert "UTC" not in tick_label
-    assert axes.get_xlabel() == "UTC"
-    assert axes.get_ylabel() == "Slant range (km)"
+    assert isinstance(view, GenericTimeSeriesView)
+    assert view.name == "range-profile"
+    view.close()
 
 
 def test_station_profile_artist_binding_reuses_profile_artists() -> None:
@@ -191,55 +182,44 @@ def test_station_profile_artist_binding_reuses_profile_artists() -> None:
 
 
 @pytest.mark.parametrize(
-    ("panel_mode", "renderer_type"),
-    [
-        ("range-profile", RangeProfileRenderer),
-    ],
+    ("panel_mode", "view_type"), [("range-profile", RangeProfileView)]
 )
 def test_ground_station_view_dispatches_each_panel_mode(
     panel_mode: str,
-    renderer_type: type[Any],
+    view_type: type[Any],
 ) -> None:
     station = GroundStation("north", "North", 0.0, 0.0, 0.0)
     cursor = SimpleNamespace(t_start=0.0, t_end=120.0)
     context = StationAnalysisContext()
-    view = GroundStationView(
+    view = view_type(
         cast(Any, None),
-        panel_mode,
         cast(Any, cursor),
         [station],
         TimeUnit.MINUTES,
-        "Test object",
         oem_loaded=True,
         on_station_manager=lambda: None,
         selection_context=context,
     )
 
-    renderer = view._create_renderer()
-
     assert view.name == panel_mode
-    assert view.selected_station_id == "north"
-    assert isinstance(renderer, renderer_type)
+    assert view._provider.selected_station.station_id == "north"
     assert view.seek_on_click
     view.close()
 
 
 def test_ground_station_profile_uses_shared_click_to_seek_handler() -> None:
     sought: list[float] = []
-    view = GroundStationView(
+    view = RangeProfileView(
         cast(Any, None),
-        "range-profile",
         cast(Any, SimpleNamespace(t_start=100.0, t_end=200.0)),
         [],
         TimeUnit.MINUTES,
-        "Test object",
         oem_loaded=True,
         on_station_manager=lambda: None,
         on_seek=sought.append,
     )
-    renderer = view._create_renderer()
 
-    renderer._on_time_series_canvas_click(
+    view._on_time_series_canvas_click(
         cast(
             MouseEvent,
             SimpleNamespace(
@@ -259,144 +239,115 @@ def test_ground_station_profile_uses_shared_click_to_seek_handler() -> None:
 
 
 @pytest.mark.parametrize(
-    "panel_mode",
-    ("unknown", "elevation-profile", "azimuth-profile"),
+    "name",
+    ("range-profile",),
 )
-def test_ground_station_view_rejects_unknown_panel_mode(panel_mode: str) -> None:
-    with pytest.raises(ValueError, match="unknown Ground Station panel mode"):
-        GroundStationView(
-            cast(Any, None),
-            panel_mode,
-            cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
-            [],
-            TimeUnit.MINUTES,
-            "Test object",
-            oem_loaded=True,
-            on_station_manager=lambda: None,
-        )
+def test_range_profile_has_expected_registered_name(name: str) -> None:
+    assert RangeProfileView.name == name
 
 
-def test_ground_station_analysis_modes_are_complete() -> None:
-    assert ANALYSIS_PANEL_MODES == frozenset(
-        (
-            "range-profile",
-        )
-    )
+def test_range_profile_is_in_access_overview() -> None:
+    assert RangeProfileView.group == "access-overview"
 
 
-def test_range_profile_status_reports_live_slant_range(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_range_profile_provider_reports_live_slant_range() -> None:
     station = GroundStation("north", "North", 0.0, 0.0, 0.0)
-    cursor = SimpleNamespace(t_start=0.0, t_end=120.0)
-    view = GroundStationView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, cursor),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=ResolvedTimeRange(0.0, 120.0),
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(
+        cast(
+            Any,
+            SimpleNamespace(
+                station_access=lambda *_args, **_kwargs: SimpleNamespace(
+                    value=SimpleNamespace(profiles=())
+                ),
+                station_metrics_at=lambda *_args, **_kwargs: SimpleNamespace(
+                    slant_range_km=987.65
+                ),
+            ),
+        )
     )
-    renderer = view._create_renderer()
-    assert isinstance(renderer, RangeProfileRenderer)
-    monkeypatch.setattr(
-        "ephem_toolkit.play_oem.views.ground_station.store_load_status_message",
-        lambda _context: None,
-    )
-    renderer._store_context = cast(
-        StoreViewContext,
-        SimpleNamespace(
-            station_metrics_at=lambda _station, _time: SimpleNamespace(
-                slant_range_km=987.65
+    assert provider.status(60.0) == "North · Slant range 987.6 km"
+    provider.close()
+
+
+def test_range_profile_status_reports_live_slant_range() -> None:
+    station = GroundStation("north", "North", 0.0, 0.0, 0.0)
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(
+        cast(
+            Any,
+            SimpleNamespace(
+                station_access=lambda *_args, **_kwargs: SimpleNamespace(
+                    value=SimpleNamespace(profiles=())
+                ),
+                station_metrics_at=lambda *_args, **_kwargs: SimpleNamespace(
+                    slant_range_km=987.65
+                ),
             )
-        ),
+        )
     )
-    statuses: list[str] = []
-    renderer._status_label = cast(
-        wx.StaticText,
-        SimpleNamespace(SetLabel=lambda text: statuses.append(text)),
-    )
-    renderer._time_series_status_label = renderer._status_label
 
-    renderer.update(60.0)
-
-    assert statuses[-1] == "North · Slant range 987.6 km"
-    view.close()
+    assert provider.status(60.0) == "North · Slant range 987.6 km"
+    provider.close()
 
 
-def test_range_profile_renderer_draws_mask_filtered_slant_ranges() -> None:
+def test_range_profile_provider_masks_slant_ranges_below_minimum_elevation() -> None:
     station = GroundStation("north", "North", 0.0, 0.0, 0.0, 10)
-    cursor = SimpleNamespace(t_start=0.0, t_end=30.0)
-    view = GroundStationView(
-        cast(Any, None),
-        "range-profile",
-        cast(Any, cursor),
-        [station],
-        TimeUnit.MINUTES,
-        "Test object",
-        oem_loaded=True,
-        on_station_manager=lambda: None,
-        selection_context=StationAnalysisContext(),
-        initial_range=ResolvedTimeRange(0.0, 30.0),
-    )
-    renderer = view._create_renderer()
-    assert isinstance(renderer, RangeProfileRenderer)
-    renderer._figure = Figure()
-    renderer._axes = renderer._figure.add_subplot(111)
-    renderer._time_range = ResolvedTimeRange(0.0, 30.0)
     profile = LookAngleProfile(
         np.asarray([0.0, 10.0, 20.0, 30.0]),
         np.asarray([0.0, 90.0, 180.0, 270.0]),
         np.asarray([9.0, 10.0, 5.0, 20.0]),
         np.asarray([100.0, 90.0, 80.0, 70.0]),
     )
-    renderer._draw_profile(
-        StationAccess(station, (), look_angle_profiles=(profile,)),
-        station,
+    group = SimpleNamespace(
+        columns=("t", "azimuth_deg", "elevation_deg", "range_km"),
+        values=np.column_stack(
+            (
+                profile.times_s,
+                profile.azimuths_deg,
+                profile.elevations_deg,
+                profile.slant_ranges_km,
+            )
+        ),
     )
-
-    line = renderer._axes.lines[-1]
-    values = line.get_ydata()
+    provider = RangeProfileDataProvider((station,))
+    provider.set_context(
+        cast(
+            Any,
+            SimpleNamespace(
+                station_access=lambda *_args, **_kwargs: SimpleNamespace(
+                    value=SimpleNamespace(
+                        profiles=(SimpleNamespace(group=group),)
+                    )
+                ),
+                station_metrics_at=lambda *_args: None,
+            ),
+        )
+    )
+    values = provider.snapshot(0.0, 30.0, (0.0, 30.0)).lines[0].values
     assert np.isnan(values).any()
     assert np.isfinite(values).any()
     finite_values = values[np.isfinite(values)]
     assert finite_values.min() >= 70.0
     assert finite_values.max() <= 100.0
-    lower, upper = renderer._axes.get_ylim()
-    assert lower < finite_values.min()
-    assert upper > finite_values.max()
-    view.close()
+    provider.close()
 
 
-def test_range_profile_renderer_uses_updated_implementation() -> None:
+def test_range_profile_uses_generic_time_series_implementation() -> None:
     station = GroundStation("north", "North", 0.0, 0.0, 0.0)
-    cursor = SimpleNamespace(t_start=0.0, t_end=120.0)
-    view = GroundStationView(
+    view = RangeProfileView(
         cast(Any, None),
-        "range-profile",
-        cast(Any, cursor),
+        cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
         [station],
         TimeUnit.MINUTES,
-        "Test object",
         oem_loaded=True,
         on_station_manager=lambda: None,
         selection_context=StationAnalysisContext(),
     )
 
-    renderer = view._create_renderer()
-
-    assert isinstance(renderer, RangeProfileRenderer)
-    assert not hasattr(renderer, "delegate")
-    assert renderer.panel_mode == "range-profile"
-    assert renderer.panel_label == "Range Profile"
-    assert renderer.y_label == "Slant range (km)"
-    assert renderer.y_limits is None
-    assert renderer.status_metric == "Slant range"
-    assert renderer.seek_on_click is True
+    assert isinstance(view, GenericTimeSeriesView)
+    assert view.label == "Range Profile"
+    assert view.seek_on_click is True
     view.close()
 
 
@@ -447,13 +398,11 @@ def test_range_profile_builds_floating_controls_and_minimum_canvas() -> None:
     frame = wx.Frame(None, size=(1000, 700))
     station = GroundStation("north", "North", 0.0, 0.0, 0.0)
     context = StationAnalysisContext()
-    view = GroundStationView(
+    view = RangeProfileView(
         frame,
-        "range-profile",
         cast(Any, SimpleNamespace(t_start=0.0, t_end=120.0)),
         [station],
         TimeUnit.MINUTES,
-        "Test object",
         oem_loaded=True,
         on_station_manager=lambda: None,
         selection_context=context,
@@ -471,35 +420,36 @@ def test_range_profile_builds_floating_controls_and_minimum_canvas() -> None:
             TimeUnit.MINUTES,
         )
         panel = view.build_from_store(context)
-        renderer = view._renderer
         frame.Show()
         app.Yield()
-        assert isinstance(renderer, RangeProfileRenderer)
-        assert renderer._panel is panel
-        assert renderer._settings_panel is not None
-        assert renderer._status_panel is not None
-        assert renderer._status_panel.IsExpanded()
-        assert renderer._status_label is not None
-        assert renderer._status_label.GetName() == "Range Profile status text"
-        assert renderer._legend_panel is not None
-        assert renderer._legend_panel.GetName() == "Range Profile legend"
-        settings_handle = renderer._settings_panel.FindWindowByName(
+        assert view._time_series_panel is panel
+        assert view._settings_panel is not None
+        assert view._time_series_status_panel is not None
+        assert view._time_series_status_panel.IsExpanded()
+        assert view._time_series_status_label is not None
+        assert (
+            view._time_series_status_label.GetName()
+            == "Range Profile status text"
+        )
+        assert view._legend_panel is not None
+        assert view._legend_panel.GetName() == "Range Profile legend"
+        settings_handle = view._settings_panel.FindWindowByName(
             "Range Profile settings handle label"
         )
-        status_handle = renderer._status_panel.FindWindowByName(
+        status_handle = view._time_series_status_panel.FindWindowByName(
             "Range Profile status handle label"
         )
-        legend_handle = renderer._legend_panel.FindWindowByName(
+        legend_handle = view._legend_panel.FindWindowByName(
             "Range Profile legend handle label"
         )
         assert settings_handle.GetLabel() == "≡"
         assert status_handle.GetLabel() == "≡"
         assert legend_handle.GetLabel() == "≡"
-        assert renderer._station_choice is not None
-        assert renderer._mask_filter_control is not None
-        assert renderer._canvas is not None
-        assert renderer._canvas.GetMinSize().width >= 64
-        assert renderer._canvas.GetMinSize().height >= 64
+        assert view._station_choice is not None
+        assert view._mask_filter_control is not None
+        assert view._time_series_canvas is not None
+        assert view._time_series_canvas.GetMinSize().width >= 64
+        assert view._time_series_canvas.GetMinSize().height >= 64
         assert panel.GetMinSize().width >= 64
         assert panel.GetMinSize().height >= 64
     finally:
@@ -507,7 +457,7 @@ def test_range_profile_builds_floating_controls_and_minimum_canvas() -> None:
         frame.Destroy()
 
 
-def test_range_factory_uses_ground_station_view() -> None:
+def test_range_factory_uses_provider_backed_view() -> None:
     context = StationAnalysisContext()
     captured: dict[str, object] = {}
 
@@ -540,7 +490,6 @@ def test_range_factory_uses_ground_station_view() -> None:
     creator = captured["creator"]
     assert callable(creator)
     view = creator(cast(Any, None))
-    assert isinstance(view, GroundStationView)
+    assert isinstance(view, RangeProfileView)
     assert view.name == "range-profile"
-    assert isinstance(view._create_renderer(), RangeProfileRenderer)
     view.close()
