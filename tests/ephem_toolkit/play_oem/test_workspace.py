@@ -1734,8 +1734,8 @@ def test_data_view_stacks_use_styled_horizontal_splitters_and_collapse_on_close(
     assert isinstance(nested_middle_splitter, FakeSplitter)
     assert middle_root.style & workspace.wx.SP_3DSASH
     assert right_root.style & workspace.wx.SP_3DSASH
-    assert middle_root.sash_gravity == 0.5
-    assert right_root.sash_gravity == 0.5
+    assert middle_root.sash_gravity == 0.0
+    assert right_root.sash_gravity == 0.0
     assert middle_root.GetMinSize().height == (
         3 * DEFAULT_DATA_VIEW_PANEL_HEIGHT + 3 * 4 + 400
     )

@@ -162,6 +162,10 @@ def _station_store_context(*, complete: bool) -> tuple[
     reservation.raw[:, 1:7] = states
     reservation.segment_ids[:] = 0
     store.commit(reservation, len(elevations))
+    store.publish_loading_metadata(
+        epoch,
+        (("CENTER_NAME", "EARTH"), ("REF_FRAME", "ITRF")),
+    )
     if complete:
         store.mark_complete(
             epoch,

@@ -542,7 +542,8 @@ def test_ground_track_remains_visible_during_pan_and_after_query_finishes(
         assert started.wait(5.0)
         assert view._track_artists
         assert all(artist in view._axes.lines for artist in view._track_artists)
-        assert not np.allclose(old_x, view._track_artists[0].get_xdata())
+        new_x = np.asarray(view._track_artists[0].get_xdata())
+        assert old_x.shape != new_x.shape or not np.allclose(old_x, new_x)
         for _ in range(2):
             view._pan_map(20.0, 0.0)
             assert view._track_artists
