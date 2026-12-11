@@ -61,7 +61,7 @@ def convert_to_aer(
     reference_lla_rad_m: np.ndarray = np.array([lat_rad, lon_rad, alt_m])
 
     if verbose:
-        print(f"[xform_oem] Ground station:", file=sys.stderr)
+        print("[xform_oem] Ground station:", file=sys.stderr)
         print(f"[xform_oem]   Latitude:  {lat_deg:>10.6f}°", file=sys.stderr)
         print(f"[xform_oem]   Longitude: {lon_deg:>10.6f}°", file=sys.stderr)
         print(f"[xform_oem]   Altitude:  {alt_m:>10.3f} m", file=sys.stderr)
@@ -89,7 +89,8 @@ def convert_to_aer(
 
         # Write output
         dest.write(
-            f"{timestamp_str} {azimuth_deg:>12.6f} {elevation_deg:>12.6f} {range_m:>15.3f}\n"
+            f"{timestamp_str} {azimuth_deg:>12.6f} "
+            f"{elevation_deg:>12.6f} {range_m:>15.3f}\n"
         )
 
     if verbose:
@@ -103,6 +104,7 @@ def convert_ref_frame(
     oem_data: oem.CcsdsOem,
     target_ref_frame_name: str,
     source_ref_frame_override: str | None = None,
+    method: frame_utils.FrameConversionMethod = frame_utils.FrameConversionMethod.AUTO,
 ) -> str:
     """Convert OEM state vectors to a new reference frame.
 
@@ -115,6 +117,8 @@ def convert_ref_frame(
     source_ref_frame_override : str | None, optional
         Override the source reference frame name from the OEM file.
         If None, uses the reference frame from the OEM metadata.
+    method : FrameConversionMethod, optional
+        Frame conversion method. Defaults to automatic backend selection.
 
     Returns
     -------
@@ -123,19 +127,13 @@ def convert_ref_frame(
     """
 
     # Use override if provided, otherwise use the OEM file's reference frame
-    if source_ref_frame_override:
-        original_reference_frame: frame_utils.Frame = frame_utils.Frame(
-            source_ref_frame_override.upper()
-        )
-    else:
-        original_reference_frame = frame_utils.Frame(oem_data.meta.ref_frame.upper())
-
-    target_reference_frame: frame_utils.Frame = frame_utils.Frame(
-        target_ref_frame_name.upper()
+    original_reference_frame = frame_utils.normalize_frame(
+        source_ref_frame_override or oem_data.meta.ref_frame
     )
+    target_reference_frame = frame_utils.normalize_frame(target_ref_frame_name)
 
     convert = frame_utils.bind_frame_conversion(
-        original_reference_frame, target_reference_frame
+        original_reference_frame, target_reference_frame, method=method
     )
     converted_states = [
         convert(epoch_tt_s, state_vector_m)

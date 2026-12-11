@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
+from ephem_toolkit.play_oem import ground_track
 from ephem_toolkit.play_oem.cursor import CursorStatus
 from ephem_toolkit.play_oem.oem_data_store import InterpolationPolicy, OemDataStore
-from ephem_toolkit.play_oem import ground_track
 
 
 def test_fixed_frame_batch_uses_array_copy_without_inertial_conversion(monkeypatch):
@@ -94,11 +94,11 @@ def test_interpolates_converted_samples_and_reuses_them(monkeypatch, method, deg
 def test_configured_target_is_used_for_fixed_input_and_inertial_states(monkeypatch):
     from enum import Enum
     from types import SimpleNamespace
+
     from ephem_toolkit import core
 
     class Frame(Enum):
         J2000 = "J2000"
-        ITRF1993 = "ITRF1993"
         ITRF = "ITRF"
 
     calls = []
@@ -120,8 +120,5 @@ def test_configured_target_is_used_for_fixed_input_and_inertial_states(monkeypat
     inertial = ground_track.state_position_to_itrf_m(state, "J2000", 10.0)
     fixed = ground_track.state_position_to_itrf_m(state, "ITRF93", 20.0)
     np.testing.assert_array_equal(inertial, (state + 1)[:3])
-    np.testing.assert_array_equal(fixed, (state + 1)[:3])
-    assert calls == [
-        (Frame.J2000, Frame.ITRF, 10.0),
-        (Frame.ITRF1993, Frame.ITRF, 20.0),
-    ]
+    np.testing.assert_array_equal(fixed, state[:3])
+    assert calls == [(Frame.J2000, Frame.ITRF, 10.0)]

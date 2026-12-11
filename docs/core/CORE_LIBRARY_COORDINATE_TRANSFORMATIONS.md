@@ -20,24 +20,42 @@ This document covers reference frame conversions and coordinate system transform
 
 ### Supported Frames and Dispatch
 
-`Frame` includes `TEME`, `J2000`, `EME2000`, `ICRF`, `GCRF`, `ITRF1993`, and `ITRF`. The dispatcher treats `J2000`, `EME2000`, `ICRF`, and `GCRF` as equivalent inertial frames. `ITRF1993` requires TudatPy's SPICE `ITRF93` model. Astropy supports `TEME`, the inertial aliases and `ITRF`, but does not relabel ITRS as ITRF93.
+`Frame` includes `TEME`, `J2000`, `EME2000`, `ICRF`, `GCRF`, and `ITRF`. The
+dispatcher treats `J2000`, `EME2000`, `ICRF`, and `GCRF` as equivalent inertial
+frames. Legacy `ITRF1993` and `ITRF93` frame labels normalize to `ITRF`.
+
+`FrameConversionMethod` distinguishes the three Earth-rotation implementations:
+
+- `TUDATPY_SPICE`: TudatPy's SPICE Earth orientation, using `ITRF93` internally.
+- `TUDATPY_IAU2006`: TudatPy's IAU 2006 GCRS-to-ITRS model.
+- `ASTROPY`: Astropy's GCRS/ITRS transforms and local IERS data.
+- `AUTO` (default): Selects the configured backend; TudatPy uses IAU 2006 and
+  Astropy uses its ITRS transform.
+
+Astropy supports `TEME`, the inertial aliases, and `ITRF`. It uses the locally
+installed IERS-A table and disables automatic downloads while a toolkit time or
+frame operation is active. Missing local IERS data is reported as a backend
+data error and should be resolved by installing or updating
+`astropy-iers-data`. Epochs before or beyond the table's coverage are rejected
+rather than approximated. Epochs supplied by IERS-A prediction columns trigger
+a warning; stale/outdated packaged data can therefore appear as either an
+out-of-coverage error or a prediction warning. Toolkit operations bind the
+IERS table once for the operation and restore Astropy's settings afterward.
+Tudat's SPICE helpers and rotation models described below are internal to its
+backend module.
 
 #### `Frame`
 Enumeration of the supported reference frames listed above.
 
-#### `bind_frame_conversion(base_frame: Frame, target_frame: Frame)`
-Bind a converter once, then call it with `(epoch_tt_s, state_m)`. Epochs are TT seconds since J2000; six-component states use metres and metres per second. Velocity includes the rotating-frame transport term. Unsupported conversions raise an error rather than returning an unchanged state.
+#### `FrameConversionMethod`
+Enumeration of `AUTO`, `TUDATPY_SPICE`, `TUDATPY_IAU2006`, and `ASTROPY`.
 
-Astropy uses the locally installed IERS-A table and disables automatic
-downloads while a toolkit time or frame operation is active. Missing local IERS
-data is reported as a backend data error and should be resolved by installing
-or updating `astropy-iers-data`. Epochs before or beyond the table's coverage
-are rejected rather than approximated. Epochs supplied by IERS-A prediction
-columns trigger a warning; stale/outdated packaged data can therefore appear as
-either an out-of-coverage error or a prediction warning. Toolkit operations
-bind the IERS table once for the operation and restore Astropy's settings
-afterward. Tudat's SPICE helpers and rotation models described below are
-internal to its backend module.
+#### `bind_frame_conversion(base_frame: Frame | str, target_frame: Frame | str, method: FrameConversionMethod = FrameConversionMethod.AUTO)`
+Bind a converter once, then call it with `(epoch_tt_s, state_m)`. Epochs are TT
+seconds since J2000; six-component states use metres and metres per second.
+Legacy ITRF1993/ITRF93 strings are accepted and normalized to ITRF. Velocity
+includes the rotating-frame transport term. Unsupported conversions raise an
+error rather than returning an unchanged state.
 
 Toolkit Astropy time and frame operations serialize their temporary changes to
 Astropy's process-global IERS configuration and restore it afterward. Other

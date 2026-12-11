@@ -48,7 +48,12 @@ class FrameBackend(Protocol):
     """Frame-conversion operations supplied by a backend module."""
 
     def convert_frame(
-        self, source: str, target: str, epoch_tt_s: float, state: np.ndarray
+        self,
+        source: str,
+        target: str,
+        epoch_tt_s: float,
+        state: np.ndarray,
+        method: str = "auto",
     ) -> np.ndarray: ...
 
 
@@ -74,7 +79,7 @@ class NumericalBackend(Protocol):
 
 _CAPABILITIES = {
     "tudatpy": frozenset(
-        {"time", "frames", "spice-frames", "sgp4", "numerical", "tle-info"}
+        {"time", "frames", "sgp4", "numerical", "tle-info"}
     ),
     "astropy": frozenset({"time", "frames"}),
 }
@@ -133,7 +138,7 @@ def load_backend(capability: Literal["time"]) -> TimeBackend: ...
 
 
 @overload
-def load_backend(capability: Literal["frames", "spice-frames"]) -> FrameBackend: ...
+def load_backend(capability: Literal["frames"]) -> FrameBackend: ...
 
 
 @overload

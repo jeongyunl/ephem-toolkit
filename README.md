@@ -197,10 +197,13 @@ within a context, then bind the needed module or frame converter once.
 `--backend` overrides these defaults for `xform-oem`, `tle-info`,
 `propagate-omm`, `propagate-tle`, `propagate-orbit`, and the OEM/OMM/TLE
 fitting commands.
-Astropy frame conversion uses locally installed IERS data; ITRF1993, SGP4,
-and Tudat numerical propagation are not implemented by Astropy and jplephem
-alone. `LocalSpk` reads direct type-2 J2000 SPK segments from a local file
-without changing the SPICE kernel pool; it does not resolve multi-segment
+Frame conversion can explicitly use TudatPy+SPICE, TudatPy+IAU 2006, or
+Astropy; Astropy uses locally installed IERS data. `xform-oem --frame-method`
+selects the method, with `auto` using the configured backend and TudatPy's IAU
+2006 model when TudatPy is selected. Legacy ITRF1993 input labels normalize to
+ITRF. SGP4 and Tudat numerical propagation are not implemented by Astropy and
+jplephem alone. `LocalSpk` reads direct type-2 J2000 SPK segments from a local
+file without changing the SPICE kernel pool; it does not resolve multi-segment
 chains or replace arbitrary SPICE kernels.
 See the [backend plan](docs/development/ASTROPY_JPLEPHEM_BACKEND_PLAN.md)
 for the remaining integration work and limitations.

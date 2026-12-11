@@ -8,6 +8,7 @@ from typing import Literal
 
 import ephem_toolkit.core.ccsds.oem as oem
 import ephem_toolkit.core.cli as cli
+from ephem_toolkit.core.frame_utils import FrameConversionMethod
 
 
 class XformOemArgs(argparse.Namespace):
@@ -18,7 +19,9 @@ class XformOemArgs(argparse.Namespace):
     debug: bool
     """Whether low-level debug output is enabled."""
     backend: Literal["auto", "tudatpy", "astropy"] | None
-    """Optional frame and time backend selection."""
+    """Optional computation backend selection."""
+    frame_method: FrameConversionMethod
+    """Frame-conversion implementation selection."""
     set_header: list[str]
     """Header override entries as KEY=VALUE strings."""
     set_meta: list[str]
@@ -145,7 +148,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     cli_parser.add_argument(
         "--backend",
         choices=("auto", "tudatpy", "astropy"),
-        help="Select the computation backend (default: configuration or auto).",
+        help=(
+            "Select the general computation backend "
+            "(default: configuration or auto)."
+        ),
+    )
+    cli_parser.add_argument(
+        "--frame-method",
+        choices=tuple(method.value for method in FrameConversionMethod),
+        default=FrameConversionMethod.AUTO.value,
+        help=(
+            "Select the frame conversion method: auto, tudatpy-spice, "
+            "tudatpy-iau2006, or astropy (default: auto)."
+        ),
     )
     cli_parser.add_argument(
         "-v",
@@ -251,6 +266,7 @@ def parse_arguments(
         Parsed and validated arguments.
     """
     args: XformOemArgs = parser.parse_args(argv, namespace=XformOemArgs())
+    args.frame_method = FrameConversionMethod(args.frame_method)
     args.x_ref_frame_parts = None
     if args.x_ref_frame:
         reference_frame_parts: list[str] = [
@@ -271,7 +287,8 @@ def parse_arguments(
             aer_parts: list[str] = args.x_aer.split(",")
             if len(aer_parts) != 3:
                 parser.error(
-                    "--x-aer requires exactly 3 comma-separated values: <lat>,<lon>,<alt>"
+                    "--x-aer requires exactly 3 comma-separated values: "
+                    "<lat>,<lon>,<alt>"
                 )
             args.lat_deg = float(aer_parts[0].strip())
             args.lon_deg = float(aer_parts[1].strip())

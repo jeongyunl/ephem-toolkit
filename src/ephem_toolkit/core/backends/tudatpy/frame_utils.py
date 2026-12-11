@@ -71,9 +71,6 @@ class Frame(Enum):
     GCRF = "GCRF"
     """Geocentric Celestial Reference Frame."""
 
-    ITRF1993 = "ITRF1993"
-    """International Terrestrial Reference Frame 1993."""
-
     ITRF = "ITRF"
     """International Terrestrial Reference Frame."""
 
@@ -183,10 +180,10 @@ def spice_convert_frame(
         in *target_frame*.
     """
 
-    if base_frame == "ITRF" or base_frame == "ITRF1993":
+    if base_frame == "ITRF":
         base_frame = "ITRF93"
 
-    if target_frame == "ITRF" or target_frame == "ITRF1993":
+    if target_frame == "ITRF":
         target_frame = "ITRF93"
 
     if _has_compute_state_rotation_matrix_between_frames:
@@ -407,6 +404,7 @@ def convert_frame(
     target_frame: Frame,
     epoch_tt_s: float,
     input_state_m: np.ndarray,
+    method: str = "auto",
 ) -> np.ndarray | None:
     """Convert a state vector from one frame to another.
 
@@ -422,6 +420,10 @@ def convert_frame(
     input_state_m : np.ndarray
         Six-component state vector ``[x, y, z, vx, vy, vz]`` in metres and
         m/s in the base frame.
+    method : str, optional
+        ``"tudatpy-spice"`` selects SPICE Earth orientation;
+        ``"tudatpy-iau2006"`` selects the IAU 2006 model. ``"auto"`` uses
+        IAU 2006.
 
     Returns
     -------
@@ -459,8 +461,16 @@ def convert_frame(
     ):
         target_frame = Frame.J2000
 
+    if method not in {"auto", "tudatpy-spice", "tudatpy-iau2006"}:
+        raise ValueError(f"Unsupported TudatPy frame conversion method: {method!r}")
+
     if base_frame == target_frame:
         return input_state_m
+
+    def earth_rotation_model() -> Any:
+        if method == "tudatpy-spice":
+            return tudat_spice_rotation_model()
+        return tudat_iau2006_rotation_model()
 
     if base_frame == Frame.TEME or base_frame == Frame.J2000:
         if base_frame == Frame.TEME:
@@ -472,52 +482,22 @@ def convert_frame(
             return j2000_state_m
         elif target_frame == Frame.TEME:
             return j2000_to_teme(epoch_tt_s, j2000_state_m)
-        elif target_frame == Frame.ITRF1993:
-            rotation_model = tudat_spice_rotation_model()
-            return tudat_convert_inertial_to_body_fixed(
-                rotation_model, epoch_tt_s, j2000_state_m
-            )
         elif target_frame == Frame.ITRF:
-            rotation_model = tudat_iau2006_rotation_model()
             return tudat_convert_inertial_to_body_fixed(
-                rotation_model, epoch_tt_s, j2000_state_m
-            )
-        else:
-            raise ValueError(f"Unsupported target frame: {target_frame}")
-
-    elif base_frame == Frame.ITRF1993:
-        rotation_model = tudat_spice_rotation_model()
-        j2000_state_m = tudat_convert_body_fixed_to_inertial(
-            rotation_model, epoch_tt_s, input_state_m
-        )
-
-        if target_frame == Frame.J2000:
-            return j2000_state_m
-        elif target_frame == Frame.TEME:
-            return j2000_to_teme(epoch_tt_s, j2000_state_m)
-        elif target_frame == Frame.ITRF:
-            rotation_model = tudat_iau2006_rotation_model()
-            return tudat_convert_inertial_to_body_fixed(
-                rotation_model, epoch_tt_s, j2000_state_m
+                earth_rotation_model(), epoch_tt_s, j2000_state_m
             )
         else:
             raise ValueError(f"Unsupported target frame: {target_frame}")
 
     elif base_frame == Frame.ITRF:
-        rotation_model = tudat_iau2006_rotation_model()
         j2000_state_m = tudat_convert_body_fixed_to_inertial(
-            rotation_model, epoch_tt_s, input_state_m
+            earth_rotation_model(), epoch_tt_s, input_state_m
         )
 
         if target_frame == Frame.J2000:
             return j2000_state_m
         elif target_frame == Frame.TEME:
             return j2000_to_teme(epoch_tt_s, j2000_state_m)
-        elif target_frame == Frame.ITRF1993:
-            rotation_model = tudat_spice_rotation_model()
-            return tudat_convert_inertial_to_body_fixed(
-                rotation_model, epoch_tt_s, j2000_state_m
-            )
         else:
             raise ValueError(f"Unsupported target frame: {target_frame}")
 
@@ -527,9 +507,16 @@ def convert_frame(
 
 class TudatFrameBackend:
     def convert_frame(
-        self, source: str, target: str, epoch_tt_s: float, state: np.ndarray
+        self,
+        source: str,
+        target: str,
+        epoch_tt_s: float,
+        state: np.ndarray,
+        method: str = "auto",
     ) -> np.ndarray:
-        result = convert_frame(Frame(source), Frame(target), epoch_tt_s, state)
+        result = convert_frame(
+            Frame(source), Frame(target), epoch_tt_s, state, method=method
+        )
         if result is None:
             raise ValueError(f"Unsupported frame conversion: {source} to {target}")
         return result

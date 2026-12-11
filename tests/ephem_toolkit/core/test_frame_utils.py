@@ -431,45 +431,86 @@ def test_spice_convert_frame_itrf93_to_j2000(
 
 
 @pytest.mark.parametrize(
-    ("base_frame", "target_frame", "expected_routes"),
+    ("base_frame", "target_frame", "method", "expected_routes"),
     [
-        (frame_utils.Frame.EME2000, frame_utils.Frame.J2000, []),
-        (frame_utils.Frame.TEME, frame_utils.Frame.TEME, []),
-        (frame_utils.Frame.TEME, frame_utils.Frame.J2000, ["teme_to_j2000"]),
+        (
+            frame_utils.Frame.EME2000,
+            frame_utils.Frame.J2000,
+            "auto",
+            [],
+        ),
+        (frame_utils.Frame.TEME, frame_utils.Frame.TEME, "auto", []),
         (
             frame_utils.Frame.TEME,
-            frame_utils.Frame.ITRF1993,
+            frame_utils.Frame.J2000,
+            "auto",
+            ["teme_to_j2000"],
+        ),
+        (
+            frame_utils.Frame.TEME,
+            frame_utils.Frame.ITRF,
+            "tudatpy-spice",
             ["teme_to_j2000", "spice_to_body"],
         ),
         (
             frame_utils.Frame.TEME,
             frame_utils.Frame.ITRF,
+            "auto",
             ["teme_to_j2000", "iau_to_body"],
         ),
-        (frame_utils.Frame.J2000, frame_utils.Frame.TEME, ["j2000_to_teme"]),
-        (frame_utils.Frame.J2000, frame_utils.Frame.ITRF1993, ["spice_to_body"]),
-        (frame_utils.Frame.J2000, frame_utils.Frame.ITRF, ["iau_to_body"]),
-        (frame_utils.Frame.ITRF1993, frame_utils.Frame.J2000, ["spice_from_body"]),
         (
-            frame_utils.Frame.ITRF1993,
+            frame_utils.Frame.J2000,
             frame_utils.Frame.TEME,
+            "auto",
+            ["j2000_to_teme"],
+        ),
+        (
+            frame_utils.Frame.J2000,
+            frame_utils.Frame.ITRF,
+            "tudatpy-spice",
+            ["spice_to_body"],
+        ),
+        (
+            frame_utils.Frame.J2000,
+            frame_utils.Frame.ITRF,
+            "auto",
+            ["iau_to_body"],
+        ),
+        (
+            frame_utils.Frame.J2000,
+            frame_utils.Frame.ITRF,
+            "tudatpy-iau2006",
+            ["iau_to_body"],
+        ),
+        (
+            frame_utils.Frame.ITRF,
+            frame_utils.Frame.J2000,
+            "tudatpy-spice",
+            ["spice_from_body"],
+        ),
+        (
+            frame_utils.Frame.ITRF,
+            frame_utils.Frame.TEME,
+            "tudatpy-spice",
             ["spice_from_body", "j2000_to_teme"],
         ),
         (
-            frame_utils.Frame.ITRF1993,
             frame_utils.Frame.ITRF,
-            ["spice_from_body", "iau_to_body"],
+            frame_utils.Frame.J2000,
+            "tudatpy-iau2006",
+            ["iau_from_body"],
         ),
-        (frame_utils.Frame.ITRF, frame_utils.Frame.J2000, ["iau_from_body"]),
         (
             frame_utils.Frame.ITRF,
             frame_utils.Frame.TEME,
+            "tudatpy-iau2006",
             ["iau_from_body", "j2000_to_teme"],
         ),
         (
             frame_utils.Frame.ITRF,
-            frame_utils.Frame.ITRF1993,
-            ["iau_from_body", "spice_to_body"],
+            frame_utils.Frame.ITRF,
+            "auto",
+            [],
         ),
     ],
 )
@@ -477,6 +518,7 @@ def test_convert_frame_routes_supported_pairs(
     monkeypatch: pytest.MonkeyPatch,
     base_frame: frame_utils.Frame,
     target_frame: frame_utils.Frame,
+    method: str,
     expected_routes: list[str],
 ) -> None:
     state = TEST_STATE.copy()
@@ -511,7 +553,9 @@ def test_convert_frame_routes_supported_pairs(
         frame_utils, "tudat_convert_body_fixed_to_inertial", body_to_inertial
     )
 
-    result = frame_utils.convert_frame(base_frame, target_frame, 12.0, state)
+    result = frame_utils.convert_frame(
+        base_frame, target_frame, 12.0, state, method=method
+    )
 
     assert result is state
     assert routes == expected_routes

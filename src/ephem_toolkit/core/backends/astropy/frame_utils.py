@@ -18,8 +18,17 @@ from ._iers import offline_iers, validate_earth_orientation_epoch
 
 class AstropyBackend:
     def convert_frame(
-        self, source: str, target: str, epoch_tt_s: float, state: np.ndarray
+        self,
+        source: str,
+        target: str,
+        epoch_tt_s: float,
+        state: np.ndarray,
+        method: str = "auto",
     ) -> np.ndarray:
+        if method not in {"auto", "astropy"}:
+            raise BackendError(
+                f"Astropy cannot perform frame conversion method {method!r}"
+            )
         aliases = {"EME2000": "J2000", "ICRF": "J2000", "GCRF": "J2000"}
         source = aliases.get(source, source)
         target = aliases.get(target, target)

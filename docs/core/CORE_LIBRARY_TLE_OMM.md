@@ -172,7 +172,7 @@ Extract osculating Keplerian elements at the TLE epoch.
 
 ### Shared Helpers
 
-- `validate_odm_context(center_name, ref_frame, time_system, *, require_center=True)`: Validate center, reference-frame, and time-system values. The toolkit also accepts the `J2000` and `ITRF93` frame aliases.
+- `validate_odm_context(center_name, ref_frame, time_system, *, require_center=True)`: Validate center, reference-frame, and time-system values. The toolkit also accepts the `J2000` and legacy `ITRF93` frame aliases; frame conversion normalizes the latter to `ITRF`.
 - `parse_kvn_assignment(line)`: Parse one `KEY = VALUE` assignment; returns `None` if the line has no equals sign or has more than one.
 - `validate_odm_line(line, message_type, *, printable_ascii=True, line_number=None)`: Enforce the 254-character limit and printable-ASCII requirement.
 - `validate_odm_unit(key, value, units, message_type)`: Validate and remove an optional bracketed unit suffix.

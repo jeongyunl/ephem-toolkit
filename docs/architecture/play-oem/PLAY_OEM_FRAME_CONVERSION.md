@@ -20,19 +20,21 @@ flowchart LR
 ## Frames and state conversion
 
 The target is configured once by `EARTH_FIXED_FRAME_NAME` in `ground_track.py`; its
-default is `ITRF1993`. Set it before creating a store, since derived caches assume a
-constant target for the lifetime of each store. The supported targets are `ITRF1993`
-and `ITRF`. Earth-fixed operations require an Earth center and a supported
-`REF_FRAME`. OEM labels ITRF, ITRF1993 and ITRF93 are treated as ITRF93. J2000, EME2000, ICRF and GCRF are
-normalized to J2000; TEME is also supported. If the target is `ITRF`, an input
-normalized to ITRF93 is transformed to that target instead of being copied. The result
-is position in meters and velocity in meters per second. The J2000-to-ITRF transformation includes the
-rotating-frame velocity term. For TEME, `frame_utils` estimates the rotation derivative using a centered difference
-at half a second either side of the sample epoch before the J2000-to-ITRF transformation.
+default is `ITRF`. Set it before creating a store, since derived caches assume a
+constant target for the lifetime of each store. Earth-fixed operations require an
+Earth center and a supported `REF_FRAME`. OEM labels ITRF, ITRF1993, and ITRF93 are
+normalized to ITRF. J2000, EME2000, ICRF, and GCRF are normalized to J2000; TEME is
+also supported. The selected frame-conversion method transforms inertial samples
+to ITRF; already Earth-fixed samples are copied. The result is position in meters
+and velocity in meters per second. The transformation includes the rotating-frame
+velocity term. For TEME, `frame_utils` estimates the rotation derivative using a
+centered difference at half a second either side of the sample epoch before the
+J2000-to-ITRF transformation.
 
 Unsupported frames and non-Earth centers raise a ground-track preparation error;
 incomplete metadata during loading produces an unavailable state. Frame conversion
-uses the existing TudatPy/SPICE kernel and Earth orientation setup.
+uses the selected backend and Earth-orientation model. Automatic selection follows
+the configured backend; TudatPy uses IAU 2006 by default.
 
 ## Point lookup and cache
 

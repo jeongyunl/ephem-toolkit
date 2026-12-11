@@ -472,7 +472,7 @@ def run_vectorization_benchmarks(
         latitude_rad=np.linspace(-1.0, 1.0, row_count),
         longitude_rad=np.linspace(-np.pi + 0.001, np.pi - 0.001, row_count),
         segment_ids=np.zeros(row_count, dtype=np.int64),
-        source_frame="ITRF1993",
+        source_frame="ITRF",
     )
     split_ground_track_runs(ground_track_coordinates, 0.0)
     _print_measurement(
@@ -492,7 +492,7 @@ def run_vectorization_benchmarks(
     fixed_epochs = raw[:, 0].copy()
     states_to_itrf_m_batch(
         fixed_states,
-        "ITRF1993",
+        "ITRF",
         fixed_epochs,
     )
     _print_measurement(
@@ -500,7 +500,7 @@ def run_vectorization_benchmarks(
         _measure(
             lambda: states_to_itrf_m_batch(
                 fixed_states,
-                "ITRF1993",
+                "ITRF",
                 fixed_epochs,
             ),
             repeats,
@@ -519,7 +519,7 @@ def run_vectorization_benchmarks(
         (),
         (
             ("CENTER_NAME", "EARTH"),
-            ("REF_FRAME", "ITRF1993"),
+            ("REF_FRAME", "ITRF"),
         ),
     )
     polynomial_store.set_interpolation(InterpolationPolicy("lagrange", 5))

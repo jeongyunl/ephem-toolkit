@@ -11,20 +11,17 @@ import numpy as np
 EARTH_CENTERS = frozenset({"EARTH", "399"})
 # Configure the Earth-fixed target once for all Play-OEM conversions. This is
 # fixed for the lifetime of a store so its derived caches remain consistent.
-EARTH_FIXED_FRAME_NAME = "ITRF1993"
+EARTH_FIXED_FRAME_NAME = "ITRF"
 J2000_EQUIVALENT_FRAMES = frozenset({"J2000", "EME2000", "ICRF", "GCRF"})
-SUPPORTED_SOURCE_FRAMES = frozenset({"J2000", "TEME", "ITRF1993"})
+SUPPORTED_SOURCE_FRAMES = frozenset({"J2000", "TEME", "ITRF"})
 EARTH_RADIUS_AUTHALIC_M = 6_371_007.1809
 
 
 def normalize_frame_name(frame_name: str) -> str:
-    """Return the canonical spelling used by play-oem for an OEM frame.
-
-    The viewer treats ITRF and ITRF1993 labels as the ITRF93 realization.
-    """
+    """Return the canonical spelling used by play-oem for an OEM frame."""
     normalized_frame = frame_name.strip().upper()
     if normalized_frame in {"ITRF", "ITRF1993", "ITRF93"}:
-        return "ITRF93"
+        return "ITRF"
     return normalized_frame
 
 
@@ -33,8 +30,6 @@ def normalize_conversion_frame_name(frame_name: str) -> str:
     normalized_frame = normalize_frame_name(frame_name)
     if normalized_frame in J2000_EQUIVALENT_FRAMES:
         return "J2000"
-    if normalized_frame == "ITRF93":
-        return "ITRF1993"
     return normalized_frame
 
 

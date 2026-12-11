@@ -213,6 +213,7 @@ def _run(cli_args: XformOemArgs) -> None:
             oem_data,
             target_frame,
             source_frame,
+            method=cli_args.frame_method,
         )
         oem_data.update_metadata(ref_frame=converted_ref_frame)
     if cli_args.metadata_overrides:

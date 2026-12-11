@@ -1,9 +1,10 @@
 # TudatPy frame-conversion API notes
 
 The command-line frame-conversion entry point is `xform-oem`. It binds
-`core.frame_utils.bind_frame_conversion` once per source/target pair. When
-TudatPy is selected, the backend normalizes equivalent inertial frame names
-and applies the appropriate TudatPy transformation for each state.
+`core.frame_utils.bind_frame_conversion` once per source/target pair and
+explicitly selects `tudatpy-spice`, `tudatpy-iau2006`, or `astropy`. With
+`auto`, the configured backend is selected; TudatPy uses IAU 2006 by default.
+Legacy ITRF1993 inputs normalize to the public `ITRF` frame name.
 
 See [XFORM_OEM.md](../tools/XFORM_OEM.md) for complete command-line usage.
 
@@ -27,8 +28,8 @@ km and km/s.
 
 ## Earth rotation models
 
-The TudatPy backend uses the following rotation models for Earth-fixed
-transformations:
+The method selector chooses between the following rotation models for
+Earth-fixed transformations:
 
 - `tudat_spice_rotation_model()`: a SPICE model between `J2000` and `ITRF93`
 - `tudat_iau2006_rotation_model()`: an IAU 2006 GCRS-to-ITRS model exposed by
@@ -92,12 +93,12 @@ velocity for a time-dependent Earth-fixed frame.
 
 The TudatPy backend normalizes `EME2000`, `ICRF`, and `GCRF` to its canonical
 `J2000` path. `TEME` is first converted to or from `J2000` using TudatPy's
-TEME helper, and conversions between `ITRF93` and `ITRF` pass through the
-canonical inertial path:
+TEME helper. The selected rotation model maps the public `ITRF` frame to its
+Earth-fixed realization:
 
 ```text
-TEME <-> J2000 <-> ITRF93
-                  <-> ITRF
+TEME <-> J2000 <-> ITRF
+              SPICE / IAU 2006
 ```
 
 Each state is evaluated at its own epoch. The dispatcher accepts epochs named

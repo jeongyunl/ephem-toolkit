@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import io
 import argparse
+import io
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,6 +15,7 @@ import ephem_toolkit.core.cli as core_cli
 import ephem_toolkit.xform_oem.__main__ as xform_oem_entry
 import ephem_toolkit.xform_oem.operations as operations
 import ephem_toolkit.xform_oem.xform_oem_cli as xform_oem_cli
+from ephem_toolkit.core.frame_utils import Frame, FrameConversionMethod
 from ephem_toolkit.xform_oem import main
 
 TEST_DIR: Path = Path(__file__).parent
@@ -204,12 +205,42 @@ def test_convert_ref_frame_mutates_states_and_returns_canonical_target(
     monkeypatch.setattr(
         operations.frame_utils,
         "bind_frame_conversion",
-        lambda *_args: lambda _epoch, _state: converted_state,
+        lambda *_args, **_kwargs: lambda _epoch, _state: converted_state,
     )
 
     result = operations.convert_ref_frame(oem_data, "itrf")
 
     assert result == "ITRF"
+    np.testing.assert_array_equal(oem_data.states[0][1], converted_state)
+
+
+def test_convert_ref_frame_normalizes_legacy_labels_and_forwards_method(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_state = np.arange(6, dtype=float)
+    oem_data = SimpleNamespace(
+        meta=SimpleNamespace(ref_frame="ITRF1993"),
+        states=[(123.0, original_state.copy())],
+    )
+    bind_calls = []
+    converted_state = original_state + 2.0
+
+    def bind(source, target, method):
+        bind_calls.append((source, target, method))
+        return lambda _epoch, _state: converted_state
+
+    monkeypatch.setattr(operations.frame_utils, "bind_frame_conversion", bind)
+
+    result = operations.convert_ref_frame(
+        oem_data,
+        "ITRF1993",
+        method=FrameConversionMethod.TUDATPY_SPICE,
+    )
+
+    assert result == "ITRF"
+    assert bind_calls == [
+        (Frame.ITRF, Frame.ITRF, FrameConversionMethod.TUDATPY_SPICE)
+    ]
     np.testing.assert_array_equal(oem_data.states[0][1], converted_state)
 
 
@@ -227,7 +258,9 @@ def test_convert_ref_frame_leaves_state_unchanged_when_conversion_fails(
         return original_state + 1
 
     monkeypatch.setattr(
-        operations.frame_utils, "bind_frame_conversion", lambda *_args: convert
+        operations.frame_utils,
+        "bind_frame_conversion",
+        lambda *_args, **_kwargs: convert,
     )
 
     with pytest.raises(ValueError, match="unavailable"):
@@ -301,6 +334,26 @@ def test_xform_cli_rejects_invalid_transform_and_override_values(
     assert message in capsys.readouterr().err
 
 
+def test_xform_cli_frame_method_defaults_and_selection() -> None:
+    parser = xform_oem_cli.build_arg_parser()
+    defaults = xform_oem_cli.parse_arguments(
+        parser, ["input.oem", "--output", "-"]
+    )
+    selected = xform_oem_cli.parse_arguments(
+        parser,
+        [
+            "input.oem",
+            "--output",
+            "-",
+            "--frame-method",
+            "tudatpy-spice",
+        ],
+    )
+
+    assert defaults.frame_method is FrameConversionMethod.AUTO
+    assert selected.frame_method is FrameConversionMethod.TUDATPY_SPICE
+
+
 def test_main_runs_aer_conversion_to_file_and_closes_output(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -360,18 +413,19 @@ META_STOP
 2024-01-01T00:00:00.000 7000 0 0 0 7.5 0
 """
     conversion_calls = []
-    monkeypatch.setattr(
-        operations,
-        "convert_ref_frame",
-        lambda data, target, source: conversion_calls.append((source, target))
-        or "ITRF",
-    )
+    def convert_ref_frame(data, target, source, method):
+        conversion_calls.append((source, target, method))
+        return "ITRF"
+
+    monkeypatch.setattr(operations, "convert_ref_frame", convert_ref_frame)
 
     result = _run_xform_oem(
         [
             "-",
             "--x-ref-frame",
             "GCRF,ITRF",
+            "--frame-method",
+            "tudatpy-iau2006",
             "--set-meta",
             "OBJECT_NAME=RENAMED",
             "--set-header",
@@ -384,7 +438,9 @@ META_STOP
     )
 
     assert result.returncode == 0
-    assert conversion_calls == [("GCRF", "ITRF")]
+    assert conversion_calls == [
+        ("GCRF", "ITRF", FrameConversionMethod.TUDATPY_IAU2006)
+    ]
     assert "OBJECT_NAME = RENAMED" in result.stdout
     assert "ITRF" in result.stdout
     assert "GCRF" not in result.stdout

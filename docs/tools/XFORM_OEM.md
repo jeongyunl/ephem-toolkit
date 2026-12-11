@@ -44,7 +44,8 @@ The `--output` option is also required; use `-` to write to standard output.
 | Option | Description |
 |---|---|
 | `<input_oem>` | Required path to an input CCSDS OEM file; use `-` to read from stdin |
-| `--backend <auto\|tudatpy\|astropy>` | Select the frame backend for this invocation |
+| `--backend <auto\|tudatpy\|astropy>` | Select the general computation backend for this invocation |
+| `--frame-method <method>` | Select `auto`, `tudatpy-spice`, `tudatpy-iau2006`, or `astropy` for frame conversions |
 | `--x-ref-frame <frame>` | Convert state vectors to the target frame using the OEM `REF_FRAME` as source |
 | `--x-ref-frame <base_frame,target_frame>` | Override the source frame and convert state vectors to the target frame |
 | `--x-aer <lat,lon,alt>` | Convert ECEF/ITRF positions to AER text using latitude/longitude in degrees and altitude in metres |
@@ -71,23 +72,32 @@ The `--x-ref-frame` option accepts the frame names exposed by
 - `EME2000`
 - `ICRF`
 - `GCRF`
-- `ITRF1993`
 - `ITRF`
 
-`ITRF93` is the SPICE frame name used internally; it is not accepted as a
-`--x-ref-frame` value.
+Legacy `ITRF1993` and `ITRF93` input labels are normalized to `ITRF`. Converted
+OEM metadata uses the canonical target label `ITRF`; the selected frame method
+identifies which rotation model produced the states. TudatPy+SPICE uses SPICE's
+`ITRF93` frame internally.
 
-The Astropy backend supports `TEME`, the inertial aliases, and `ITRF`; it
-does not implement `ITRF1993`. It uses local packaged IERS data without
-downloading updates, rejects epochs outside the data coverage, and warns when
-using predicted Earth-orientation data. Automatic selection prefers TudatPy
-when available.
+`--frame-method` distinguishes the Earth-rotation methods:
+
+- `tudatpy-spice`: TudatPy with SPICE Earth orientation.
+- `tudatpy-iau2006`: TudatPy with its IAU 2006 GCRS-to-ITRS model.
+- `astropy`: Astropy GCRS/ITRS transforms with local IERS data.
+- `auto` (default): Uses the selected/configured `--backend`; the default
+  automatic backend selection prefers TudatPy, which uses IAU 2006.
+
+Astropy uses local packaged IERS data without downloading updates, rejects
+epochs outside data coverage, and warns when using predicted Earth-orientation
+data. An explicit `--frame-method` takes precedence over `--backend` for frame
+conversion; `--backend` continues to select implementations for other
+operations.
 
 `J2000`, `EME2000`, `ICRF`, and `GCRF` are treated as equivalent inertial
 frames by the conversion helper. The `--x-ref-frame` option transforms state
 data, including positions and velocities, rather than only changing metadata.
 After a successful conversion, the output OEM `REF_FRAME` metadata is updated
-to the canonical name of the target frame (for example, `ITRF1993`).
+to the canonical name of the target frame (for example, `ITRF`).
 
 Frame conversion is epoch-dependent. The script converts each state at its
 own timestamp, including the velocity contribution from time-dependent Earth
@@ -98,7 +108,7 @@ rotation models where applicable.
 Convert an OEM state history to a new reference frame:
 
 ```bash
-xform-oem input.oem --x-ref-frame ITRF1993 -o output.oem
+xform-oem input.oem --x-ref-frame ITRF --frame-method tudatpy-spice -o output.oem
 ```
 
 By default, the source frame is read from the input OEM metadata. Override it
@@ -106,7 +116,8 @@ when the metadata does not describe the actual state vectors:
 
 ```bash
 xform-oem input.oem \
-  --x-ref-frame GCRF,ITRF1993 \
+  --x-ref-frame GCRF,ITRF \
+  --frame-method tudatpy-iau2006 \
   -o output.oem
 ```
 
@@ -181,7 +192,7 @@ Use repeated `--set-meta KEY=VALUE` options to override output OEM metadata:
 
 ```bash
 xform-oem input.oem \
-  --x-ref-frame ITRF1993 \
+  --x-ref-frame ITRF \
   --set-meta OBJECT_NAME=ISS \
   --set-meta CENTER_NAME=EARTH \
   -o output.oem
@@ -246,8 +257,8 @@ xform-oem orbit.oem --x-ref-frame J2000 -o - > orbit_j2000.oem
 Write an OEM result to standard output or to a file:
 
 ```bash
-xform-oem orbit.oem --x-ref-frame ITRF1993 -o - > orbit_itrf1993.oem
-xform-oem orbit.oem --x-ref-frame ITRF1993 -o orbit_itrf1993.oem
+xform-oem orbit.oem --x-ref-frame ITRF -o - > orbit_itrf.oem
+xform-oem orbit.oem --x-ref-frame ITRF -o orbit_itrf.oem
 ```
 
 AER output can also be chained with other command-line tools:
@@ -264,7 +275,7 @@ Use `-v` or `--verbose` to print input information and transformation details
 to stderr, keeping stdout available for OEM or AER output:
 
 ```bash
-xform-oem orbit.oem --x-ref-frame ITRF1993 --verbose -o - > output.oem
+xform-oem orbit.oem --x-ref-frame ITRF --frame-method tudatpy-spice --verbose -o - > output.oem
 ```
 
 Verbose output includes:
@@ -294,7 +305,8 @@ xform-oem input.oem \
 
 ```bash
 xform-oem input.oem \
-  --x-ref-frame TEME,ITRF1993 \
+  --x-ref-frame TEME,ITRF \
+  --frame-method tudatpy-spice \
   -o output.oem
 ```
 
@@ -302,7 +314,7 @@ xform-oem input.oem \
 
 ```bash
 xform-oem input.oem \
-  --x-ref-frame ITRF1993,J2000 \
+  --x-ref-frame ITRF,J2000 \
   -o output.oem
 ```
 

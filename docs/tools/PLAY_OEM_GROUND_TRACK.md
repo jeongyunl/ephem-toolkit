@@ -9,11 +9,12 @@ speed/altitude views.
 
 The OEM must be Earth-centered (`EARTH` or `399`) and use a supported reference frame:
 
-- Earth-fixed: `ITRF`, `ITRF1993`, or `ITRF93`.
+- Earth-fixed: `ITRF` (legacy `ITRF1993` and `ITRF93` labels are normalized).
 - Inertial: `J2000`, `EME2000`, `ICRF`, `GCRF`, or `TEME`.
 
-Inertial states are transformed to ITRF using the available TudatPy/SPICE Earth-orientation
-route. Conversion or kernel errors appear in the Ground Track panel. Unsupported centers and
+Inertial states are transformed to ITRF using the configured frame-conversion method.
+Automatic selection follows the configured backend; TudatPy uses IAU 2006 by default.
+Conversion or kernel errors appear in the Ground Track panel. Unsupported centers and
 frames are reported in the panel while other graph views remain available. The displayed path
 is split at OEM segment gaps and at the map seam.
 
