@@ -56,6 +56,7 @@ flowchart LR
     plot_dep_vars(["plot-dependent-variables"])
     slice_oem(["slice-oem"])
     xform_oem(["xform-oem"])
+    play_oem(["play-oem"])
 
     %% ===== Data Flows =====
     fmt_celestrak -->|"satellite ID"| download_tle
@@ -107,6 +108,8 @@ flowchart LR
 
     fmt_dep_vars_csv --> plot_dep_vars
     plot_dep_vars --> fmt_plots
+
+    fmt_oem -->|"interactive source-frame playback"| play_oem
 
     fmt_oem -->|"Cartesian states + source and target frames"| xform_oem
     xform_oem -->|"converted Cartesian OEM"| fmt_oem

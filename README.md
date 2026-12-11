@@ -35,6 +35,7 @@ flowchart LR
     diff_oem(["diff-oem"])
     slice_oem(["slice-oem"])
     xform_oem(["xform-oem"])
+    play_oem(["play-oem"])
 
     fmt_oem --> oem_to_omm
     oem_to_omm --> fmt_omm
@@ -66,6 +67,8 @@ flowchart LR
     slice_oem -->|"OEM output"| fmt_oem
     slice_oem -->|"--data-only"| fmt_raw_states
     slice_oem -->|"Cartesian-only single-state OPM"| fmt_opm
+
+    fmt_oem -->|"interactive playback and views"| play_oem
 
     fmt_oem -->|"source frame + target frame"| xform_oem
     xform_oem -->|"converted OEM"| fmt_oem
@@ -325,7 +328,11 @@ pyproject.toml              Project configuration and dependencies
 ### Requirements
 
 - Python 3.9 or newer
-- The package's required dependencies are installed with the project: Astropy, Astroquery, Colorama, NumPy, Pandas, and Tabulate.
+- The package's required dependencies are installed with the project: Astropy, Astroquery, Colorama, jplephem, NumPy, Pandas, Tabulate, and TOMLI on Python 3.10 and earlier.
+- Install the optional `sgp4` extra to use the Astropy-based SGP4 provider without TudatPy:
+  ```bash
+  pip install ".[sgp4]"
+  ```
 - Install the optional `plotting` extra to use the plotting commands, which requires Matplotlib:
   ```bash
   pip install ".[plotting]"

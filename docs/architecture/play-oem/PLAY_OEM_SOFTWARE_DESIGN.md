@@ -488,9 +488,9 @@ bounded event queue can allow already in-flight batches to commit before the pau
 - App and CLI tests cover wx lifecycle, `--data-views`, config precedence, backend selection, and
   incremental replacement. Matplotlib-only tests can run headlessly; tests creating `wx.App`
   require a usable wx display environment.
-- Latest complete package test run on 2026-11-29:
-  `.venv/bin/python -m pytest -q tests/ephem_toolkit/play_oem` — 856 passed, 15 skipped,
-  24 warnings.
+- Latest Play-OEM package test run on 2026-12-10:
+  `.venv/bin/python -m pytest -q tests/ephem_toolkit/play_oem` — 894 passed,
+  16 skipped, 24 warnings.
 - Manual visual/input checks and cross-platform GUI verification remain separate from this
   automated test result.
 

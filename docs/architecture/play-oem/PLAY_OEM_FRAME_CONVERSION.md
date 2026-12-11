@@ -9,12 +9,26 @@ policy and snapshot revision apply to both source-frame and Earth-fixed lookups.
 
 ```mermaid
 flowchart LR
-    Raw["Committed OEM states"] --> Samples["Convert support samples at their epochs"]
-    Samples --> Cache["Bounded state cache"]
+    Raw["Committed OEM states"] --> Source["Source-frame lookup"]
+    Raw --> Metadata["Snapshot source frame + Earth center"]
+    Metadata --> Dispatcher["bind_frame_conversion"]
+    Backend["Configured backend<br/>auto / TudatPy / Astropy"] --> Dispatcher
+    Dispatcher --> Samples["Convert support samples at their epochs"]
+    Samples --> Cache["Bounded 8192-state cache"]
     Cache --> Interpolate["Active store interpolator"]
     Interpolate --> Ground["Ground-track marker and footprints"]
     Interpolate --> Stations["Station metrics, profiles and access refinement"]
-    Raw --> Cursor["Source-frame state lookup"]
+    Source --> Cursor["state_at(t)"]
+
+    subgraph Methods["Frame implementations"]
+        Spice["TudatPy SPICE ITRF93"]
+        IAU["TudatPy IAU 2006"]
+        Astropy["Astropy TEME / GCRS / ITRS"]
+    end
+    Dispatcher --> Spice
+    Dispatcher --> IAU
+    Dispatcher --> Astropy
+    Astropy --> IERS["Pinned local IERS-A<br/>offline"]
 ```
 
 ## Frames and state conversion

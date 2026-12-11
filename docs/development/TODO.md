@@ -1,10 +1,16 @@
 # To-do list
 
+## Verification
+
+- Play-OEM suite baseline on 2026-12-10: 894 passed, 16 skipped.
+- Re-run the Play-OEM suite after any store, Ground Track, station-view, or
+  workspace-layout change and update this section and the implementation guides.
 
 1. `play-oem`
     1. Load multiple OEM files
         1. Multi-track/file view: Tabs?
     1. Live playback synchronized to wall-clock time
+    1. Multi-file overlays remain future work.
 
 1. Better OPM support
     1. improve `oem-to-opm`, `omm-to-opm`
@@ -28,7 +34,7 @@
     1. ?
 
 1. Plotting
-    1. `plot-oem-diff` -> `plot-oem-diff`
+    1. Remove or preserve the existing `plot-oem-diff` workflow as an independent command
     1. add `--plot` option to `diff-oem`, `xform-oem`, `slice-oem`, etc. to generate plots of the results
 
 1. ODM meta data
@@ -68,4 +74,4 @@
 
 
 1. Propagation tools
-    1. Add fixed-step resampling / interpolation for propagated state histories so OEM-like exports can be generated at user-selected output intervals.
+    1. Fixed-step resampling is implemented through `--step` / `-s` in the propagator CLIs.

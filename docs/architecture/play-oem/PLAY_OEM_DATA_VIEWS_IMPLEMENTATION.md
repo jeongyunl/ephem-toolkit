@@ -223,6 +223,10 @@ panel rollback, and absence of orbit-sized copies.
 Store tests should verify bounded timestamps, aligned grids, display-point caps, and backing-array
 ownership. App tests should verify direct factory constructor kwargs and rollback close behavior.
 
+Verification is tracked in [TODO.md](../../development/TODO.md). The
+Play-OEM suite is passing in the project `.venv` environment with 894 passed
+and 16 skipped tests; manual visual and cross-platform GUI checks remain separate.
+
 ## Adding a view
 
 1. Add `views/<name>.py`.

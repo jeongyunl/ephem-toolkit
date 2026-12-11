@@ -161,7 +161,8 @@ src/ephem_toolkit/play_oem/
 - Panel replacement restores the prior panel and default mapping on failure.
 - View close disconnects callbacks and unsubscribes tier interests.
 - Matplotlib and native wx content close cleanly.
-- The complete Play-OEM suite passes in the project `.venv` environment.
+- The Play-OEM suite passes in the project `.venv` environment (894 passed,
+  16 skipped on 2026-12-10). Manual GUI validation remains separate.
 
 ## 11. Verification
 

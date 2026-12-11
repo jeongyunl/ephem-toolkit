@@ -64,8 +64,8 @@ COMMENT EPHEMERIS_FIT: span=<duration>; samples=<count>; position_rms=<value>; v
 
 `propagate-omm` dispatches SGP4 and DSST where supported. Other declared
 non-TLE theories use the explicitly labeled two-body Kepler fallback; the
-fallback does not make the result a theory-specific propagation. No additional
-OMM propagator integrations are planned in the current scope.
+fallback does not make the result a theory-specific propagation. There is no
+additional OMM propagator integration in the current scope.
 
 `propagate-orbit` uses the OPM Cartesian state and the selected numerical
 force/gravity/integrator configuration. Its full option set is authoritative;

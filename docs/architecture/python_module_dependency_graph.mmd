@@ -41,6 +41,12 @@ graph LR
         mod_propagator_sgp4[sgp4]
     end
 
+    subgraph backend["ephem_toolkit.core.backend modules"]
+        mod_backend_dispatch[backend]
+        mod_backend_tudatpy[tudatpy plugins]
+        mod_backend_astropy[astropy plugins]
+    end
+
     subgraph interpolator["ephem_toolkit.core.interpolator"]
         mod_interpolator_package[package API]
         mod_interpolator_base[interpolator base]
@@ -70,6 +76,7 @@ graph LR
     mod_util_tle_info([tle_info])
     mod_util_tle_to_omm([tle_to_omm])
     mod_util_xform_oem([xform_oem])
+    mod_util_play_oem([play_oem])
 
     %% ===== Core library internal edges =====
     mod_core_aer --> mod_core_wgs
@@ -79,6 +86,11 @@ graph LR
     mod_core_convert_tle --> mod_core_tle
     mod_core_convert_tle --> mod_core_consts
     mod_core_frame_utils --> mod_core_spice_utils
+    mod_core_frame_utils --> mod_backend_dispatch
+    mod_core_time_utils --> mod_backend_dispatch
+    mod_backend_dispatch --> mod_backend_tudatpy
+    mod_backend_dispatch --> mod_backend_astropy
+    mod_propagator_sgp4 --> mod_backend_dispatch
     mod_core_cli --> mod_interpolator_spec
     mod_core_oem --> mod_core_misc
     mod_core_oem --> mod_core_time_utils

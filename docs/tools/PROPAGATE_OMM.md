@@ -25,6 +25,8 @@ cat satellite.omm | propagate-omm - -o - [OPTIONS]
 | `--stop <timestamp\|duration>` | Propagation stop epoch as an ISO 8601 timestamp or offset from the start epoch. |
 | `-s`, `--step <duration>` | Output interval. Defaults to five minutes. |
 | `--data-only` | Write state lines without the OEM metadata header. |
+| `--backend {auto,tudatpy,astropy}` | Select the backend; use `auto` to prefer TudatPy and fall back to Astropy where supported. |
+| `--tle` | Interpret the input file or stdin text as a raw TLE. |
 | `-h`, `--help` | Show the help message and exit. |
 
 ## Input Format
