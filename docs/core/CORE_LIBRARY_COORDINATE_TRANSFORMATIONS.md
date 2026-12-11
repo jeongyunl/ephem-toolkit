@@ -28,7 +28,16 @@ Enumeration of the supported reference frames listed above.
 #### `bind_frame_conversion(base_frame: Frame, target_frame: Frame)`
 Bind a converter once, then call it with `(epoch_tt_s, state_m)`. Epochs are TT seconds since J2000; six-component states use metres and metres per second. Velocity includes the rotating-frame transport term. Unsupported conversions raise an error rather than returning an unchanged state.
 
-Astropy uses bundled IERS data offline and rejects epochs outside its coverage. Predicted Earth-orientation data trigger a warning. Tudat's SPICE helpers and rotation models described below are internal to its backend module.
+Astropy uses the locally installed IERS-A table and disables automatic
+downloads while a toolkit time or frame operation is active. Missing local IERS
+data is reported as a backend data error and should be resolved by installing
+or updating `astropy-iers-data`. Epochs before or beyond the table's coverage
+are rejected rather than approximated. Epochs supplied by IERS-A prediction
+columns trigger a warning; stale/outdated packaged data can therefore appear as
+either an out-of-coverage error or a prediction warning. Toolkit operations
+bind the IERS table once for the operation and restore Astropy's settings
+afterward. Tudat's SPICE helpers and rotation models described below are
+internal to its backend module.
 
 Toolkit Astropy time and frame operations serialize their temporary changes to
 Astropy's process-global IERS configuration and restore it afterward. Other

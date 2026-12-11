@@ -30,6 +30,66 @@ def test_offline_iers_restores_astropy_setting_on_error() -> None:
     assert iers.conf.auto_download is original
 
 
+def test_offline_iers_reports_missing_local_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from astropy.utils import iers
+
+    from ephem_toolkit.core.backends.astropy._iers import offline_iers
+
+    def missing_file(_path: str) -> None:
+        raise OSError("missing IERS-A file")
+
+    monkeypatch.setattr(iers.IERS_A, "open", missing_file)
+    with pytest.raises(BackendError, match="astropy-iers-data"):
+        with offline_iers():
+            pass
+
+
+def test_offline_iers_warns_for_predicted_earth_orientation() -> None:
+    from astropy.time import Time
+    from astropy.utils import iers
+
+    from ephem_toolkit.core.backends.astropy._iers import (
+        validate_earth_orientation_epoch,
+    )
+
+    class PredictedTable:
+        def ut1_utc(self, _epoch: Time, return_status: bool = False):
+            assert return_status
+            return None, iers.FROM_IERS_A_PREDICTION
+
+    with pytest.warns(UserWarning, match="predicted Earth-orientation"):
+        validate_earth_orientation_epoch(
+            Time("2026-01-01", scale="tt"),
+            PredictedTable(),
+        )
+
+
+@pytest.mark.parametrize(
+    "status_name",
+    ["TIME_BEFORE_IERS_RANGE", "TIME_BEYOND_IERS_RANGE"],
+)
+def test_offline_iers_rejects_uncovered_epoch(status_name: str) -> None:
+    from astropy.time import Time
+    from astropy.utils import iers
+
+    from ephem_toolkit.core.backends.astropy._iers import (
+        validate_earth_orientation_epoch,
+    )
+
+    class UncoveredTable:
+        def ut1_utc(self, _epoch: Time, return_status: bool = False):
+            assert return_status
+            return None, getattr(iers, status_name)
+
+    with pytest.raises(BackendError, match="do not cover"):
+        validate_earth_orientation_epoch(
+            Time("1900-01-01", scale="tt"),
+            UncoveredTable(),
+        )
+
+
 def test_offline_iers_serializes_concurrent_toolkit_operations() -> None:
     from ephem_toolkit.core.backends.astropy._iers import offline_iers
 

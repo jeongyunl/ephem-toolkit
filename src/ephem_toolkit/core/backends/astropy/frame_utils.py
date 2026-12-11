@@ -1,7 +1,5 @@
 """Offline Astropy backend plugin."""
 
-import warnings
-
 import astropy.units as u
 import numpy as np
 from astropy.coordinates import (
@@ -12,11 +10,10 @@ from astropy.coordinates import (
     CartesianRepresentation,
 )
 from astropy.time import Time
-from astropy.utils import iers
 
 from ...backend import BackendError
 from ...consts import J2000_JULIAN_DAY, SECONDS_PER_DAY
-from ._iers import offline_iers
+from ._iers import offline_iers, validate_earth_orientation_epoch
 
 
 class AstropyBackend:
@@ -33,34 +30,21 @@ class AstropyBackend:
         if source not in frames or target not in frames:
             raise BackendError(f"Astropy cannot convert {source} to {target}")
 
-        with offline_iers():
+        with offline_iers() as table:
             epoch = Time(
                 J2000_JULIAN_DAY,
                 epoch_tt_s / SECONDS_PER_DAY,
                 format="jd",
                 scale="tt",
             )
-            table = iers.IERS_A.open(iers.IERS_A_FILE)
-            _, status = table.ut1_utc(epoch, return_status=True)
-            if status in (iers.TIME_BEFORE_IERS_RANGE, iers.TIME_BEYOND_IERS_RANGE):
-                raise BackendError(
-                    "Astropy Earth-orientation data do not cover the requested epoch; "
-                    "update the local astropy-iers-data package"
-                )
-            if status == iers.FROM_IERS_A_PREDICTION:
-                warnings.warn(
-                    "Astropy frame conversion uses predicted Earth-orientation data",
-                    UserWarning,
-                    stacklevel=2,
-                )
+            validate_earth_orientation_epoch(epoch, table)
             position = CartesianRepresentation(
                 state[:3] * u.m,
                 differentials=CartesianDifferential(state[3:] * u.m / u.s),
             )
-            with iers.earth_orientation_table.set(table):
-                converted = frames[source](position, obstime=epoch).transform_to(
-                    frames[target](obstime=epoch)
-                )
+            converted = frames[source](position, obstime=epoch).transform_to(
+                frames[target](obstime=epoch)
+            )
             cartesian = converted.cartesian
             return np.concatenate(
                 (

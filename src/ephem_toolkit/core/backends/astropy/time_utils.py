@@ -33,6 +33,7 @@ def tdb_s_to_datetime(tdb_s: float) -> datetime:
         raise ValueError("TDB epoch must be finite")
     with offline_iers():
         origin = Time(J2000_JULIAN_DAY, format="jd", scale="tdb")
-        return (origin + TimeDelta(tdb_s, format="sec")).utc.to_datetime(
+        utc = (origin + TimeDelta(tdb_s, format="sec")).utc
+        return utc.to_datetime(
             timezone=timezone.utc
         )

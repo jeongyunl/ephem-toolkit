@@ -27,10 +27,10 @@
 - [x] TudatPy numerical propagation and SGP4/TLE-inspection modules are
   preserved behind backend-neutral plugin boundaries.
 - [x] Local direct-J2000 type-2 SPK reading through jplephem is implemented.
-- [~] Astropy TEME/GCRS/ITRS and UTC/TDB conversions are implemented, with
-  focused Vallado frame-reference, leap-second, round-trip, IERS locking,
-  restore, prediction and out-of-range checks. A broad independent accuracy
-  matrix and a complete stale-IERS package/coverage policy remain incomplete.
+- [~] Astropy TEME/GCRS/ITRS and UTC/TDB conversions are implemented. Toolkit
+  operations pin packaged IERS-A data, disable downloads, reject missing or
+  uncovered data, and warn for predicted Earth orientation. A broad independent
+  accuracy matrix and stale-package policy remain incomplete.
 - [~] Tudat-free workflows, wheel/import checks and the CI matrix are in place;
   the matrix has not run remotely and the remaining platform/Python matrix is
   not fully verified.
@@ -109,9 +109,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
   commands.
 - Astropy supports the implemented TEME/GCRS/ITRS transformations with
   installed IERS data; ITRF1993 and arbitrary SPICE transformations remain
-  Tudat-only. Toolkit operations serialize and restore temporary IERS settings,
-  but other Astropy users in the same process need external synchronization.
-  Data staleness and broader concurrency behavior require further review.
+  Tudat-only. Toolkit operations pin IERS-A data, disable downloads and restore
+  temporary settings. Missing data, uncovered epochs and IERS-A predictions
+  have explicit errors or warnings. Other Astropy users in the same process
+  need external synchronization; stale-package policy review remains open.
 - The backend-independent `LocalSpk` reader binds one explicit local file and
   validates direct type-2 segment coverage and frame. It uses jplephem without
   mutating the process-global SPICE kernel pool. It is not a replacement for
@@ -232,9 +233,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
    [x] Implemented and documented.
 5. Establish offline IERS, leap-second and SPK data provisioning, coverage,
    staleness and errors without undocumented global configuration changes.
-   [~] Toolkit IERS locking, local SPK coverage and offline failures are
-   implemented; cross-application concurrency and stale-prediction policy need
-   further review.
+   [~] Toolkit IERS locking, local IERS-A pinning, prediction warnings,
+   missing/out-of-coverage errors and local SPK coverage are implemented.
+   External threads that call Astropy directly still require synchronization;
+   stale-package policy and the broad IERS accuracy matrix need further review.
 
 ## High-level objective 5: Integrate workflows without TudatPy
 
@@ -309,9 +311,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
 5. Integrate affected workflows and any approved alternatives.
 6. Update documentation and verify the backend and platform matrix.
 
-**Time-conversion wrap-up:** complete. The next implementation area is
-**offline IERS and frame-data policy verification** (missing, stale,
-out-of-coverage, and cross-application behavior), because the core TEME/GCRS/
-ITRS implementation already passes its focused Vallado reference. After that,
-tackle approved SGP4 support or the remaining workflow/package verification
+**Time-conversion and offline IERS policy wrap-up:** complete for the implemented
+toolkit scope. The Astropy plugin now pins IERS-A data, disables downloads,
+reports missing/out-of-coverage data and warns for predictions. The remaining
+IERS work is stale-package policy and broad independent accuracy/concurrency
+verification. The next implementation decision is whether to evaluate and add
+an approved SGP4 package, or proceed first with the workflow/package verification
 matrix.
