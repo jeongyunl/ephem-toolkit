@@ -5,14 +5,18 @@ when imported directly from the core.time_utils module (not through the
 backward-compatibility re-exports in core.common).
 """
 
+import importlib.util
 from datetime import datetime, timezone
 
-import pytest
-
 import core.time_utils as time_utils
+import pytest
 from core.backend import load_backend, use_backend
 
 time_backend = load_backend("time")
+
+TDB_BACKEND_AGREEMENT_TOLERANCE_S = 1e-6
+TDB_DATETIME_AGREEMENT_TOLERANCE_S = 1e-6
+POST_LEAP_SECOND_TABLE_START = datetime(1972, 1, 1, tzinfo=timezone.utc)
 
 # ===================================================================
 # Time conversion tests
@@ -91,11 +95,58 @@ def test_astropy_tdb_accounts_for_2016_leap_second():
         astropy_time = load_backend("time")
         before = datetime(2016, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
         after = datetime(2017, 1, 1, tzinfo=timezone.utc)
-        elapsed = (
-            astropy_time.datetime_to_tdb_s(after)
-            - astropy_time.datetime_to_tdb_s(before)
-        )
+        elapsed = astropy_time.datetime_to_tdb_s(
+            after
+        ) - astropy_time.datetime_to_tdb_s(before)
         assert elapsed == pytest.approx(2.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "instant",
+    [
+        datetime(1972, 1, 1, tzinfo=timezone.utc),
+        datetime(1972, 7, 1, tzinfo=timezone.utc),
+        datetime(1973, 1, 1, tzinfo=timezone.utc),
+        datetime(1985, 7, 1, tzinfo=timezone.utc),
+        datetime(2000, 1, 1, 12, 0, 0, 123456, tzinfo=timezone.utc),
+        datetime(2016, 12, 31, 23, 59, 59, tzinfo=timezone.utc),
+        datetime(2017, 1, 1, tzinfo=timezone.utc),
+        datetime(2026, 5, 20, 12, 30, 45, 678901, tzinfo=timezone.utc),
+    ],
+)
+def test_tudatpy_astropy_tdb_datetime_agreement(instant):
+    if importlib.util.find_spec("tudatpy") is None:
+        pytest.skip("TudatPy is not installed")
+    assert instant >= POST_LEAP_SECOND_TABLE_START
+
+    with use_backend("astropy"):
+        astropy_time = load_backend("time")
+        astropy_seconds = astropy_time.datetime_to_tdb_s(instant)
+        astropy_datetime = astropy_time.tdb_s_to_datetime(astropy_seconds)
+        astropy_posix_seconds = astropy_time.posix_to_tdb_s(instant.timestamp())
+
+    with use_backend("tudatpy"):
+        tudatpy_time = load_backend("time")
+        tudatpy_seconds = tudatpy_time.datetime_to_tdb_s(instant)
+        tudatpy_datetime = tudatpy_time.tdb_s_to_datetime(tudatpy_seconds)
+        tudatpy_posix_seconds = tudatpy_time.posix_to_tdb_s(instant.timestamp())
+
+    assert astropy_seconds == pytest.approx(
+        tudatpy_seconds, abs=TDB_BACKEND_AGREEMENT_TOLERANCE_S
+    )
+    assert astropy_posix_seconds == pytest.approx(
+        tudatpy_posix_seconds, abs=TDB_BACKEND_AGREEMENT_TOLERANCE_S
+    )
+    datetime_difference_s = abs(
+        (astropy_datetime - tudatpy_datetime).total_seconds()
+    )
+    assert datetime_difference_s <= TDB_DATETIME_AGREEMENT_TOLERANCE_S
+    assert abs((astropy_datetime - instant).total_seconds()) <= (
+        TDB_DATETIME_AGREEMENT_TOLERANCE_S
+    )
+    assert abs((tudatpy_datetime - instant).total_seconds()) <= (
+        TDB_DATETIME_AGREEMENT_TOLERANCE_S
+    )
 
 
 def test_datetime_to_tdb_naive_datetime():
@@ -276,6 +327,27 @@ def test_tt_during_leap_second_maps_to_preceding_datetime_second():
     )
     result = time_utils.tt_s_to_datetime(leap_second_start_tt + 0.5)
     assert result == datetime(2016, 12, 31, 23, 59, 59, 500000, tzinfo=timezone.utc)
+
+
+def test_tt_conversion_rejects_nonfinite_epochs():
+    for converter in (
+        time_utils.posix_to_tt_s,
+        time_utils.tt_s_to_datetime,
+    ):
+        with pytest.raises(ValueError, match="finite"):
+            converter(float("inf"))
+
+
+@pytest.mark.parametrize("backend_name", ["astropy", "tudatpy"])
+def test_tdb_conversion_rejects_nonfinite_epochs(backend_name):
+    if backend_name == "tudatpy" and importlib.util.find_spec("tudatpy") is None:
+        pytest.skip("TudatPy is not installed")
+    with use_backend(backend_name):
+        backend = load_backend("time")
+        with pytest.raises(ValueError, match="finite"):
+            backend.posix_to_tdb_s(float("inf"))
+        with pytest.raises(ValueError, match="finite"):
+            backend.tdb_s_to_datetime(float("nan"))
 
 
 def test_tt_and_tdb_close_at_j2000():
@@ -510,7 +582,7 @@ def test_parse_duration_to_seconds_invalid(token):
         ("1d", 86400.0),
     ],
 )
-def test_parse_duration_to_seconds_valid(token, expected_seconds):
+def test_parse_step_size_to_seconds_valid(token, expected_seconds):
     """Should correctly convert step-size tokens with supported units (s, m, h, d)."""
     result = time_utils.parse_duration_to_seconds(token)
     assert result == pytest.approx(expected_seconds)
@@ -528,7 +600,7 @@ def test_parse_duration_to_seconds_valid(token, expected_seconds):
         "  ",
     ],
 )
-def test_parse_duration_to_seconds_invalid(token):
+def test_parse_step_size_to_seconds_invalid(token):
     """Should raise ArgumentTypeError for invalid step-size tokens."""
     with pytest.raises(ValueError):
         time_utils.parse_duration_to_seconds(token)
@@ -844,14 +916,14 @@ def test_format_duration_human_days_and_seconds():
 
 
 def test_parse_duration_multi_component_with_zero_in_middle():
-    """Should reject multi-component duration with zero magnitude when allow_zero=False."""
+    """Reject zero magnitude in a component unless allow_zero is true."""
     # This tests the zero check within the loop (line 322)
     with pytest.raises(ValueError, match="duration must be a positive value"):
         time_utils.parse_duration_to_seconds("1h0m30s")
 
 
 def test_parse_duration_multi_component_with_zero_allowed():
-    """Should allow multi-component duration with zero magnitude when allow_zero=True."""
+    """Allow zero magnitude in a component when allow_zero is true."""
     result = time_utils.parse_duration_to_seconds("1h0m30s", allow_zero=True)
     assert result == pytest.approx(3630.0)  # 1 hour + 0 minutes + 30 seconds
 

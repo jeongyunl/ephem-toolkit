@@ -1,5 +1,6 @@
 """TudatPy implementation of UTC/TDB conversions."""
 
+import math
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
@@ -14,6 +15,8 @@ def _time_converter():
 
 
 def posix_to_tdb_s(posix_s: float) -> float:
+    if not math.isfinite(posix_s):
+        raise ValueError("POSIX timestamp must be finite")
     return _time_converter().convert_time(
         input_value=posix_s - _UTC_J2000.timestamp(),
         input_scale=time_representation.TimeScales.utc_scale,
@@ -22,6 +25,8 @@ def posix_to_tdb_s(posix_s: float) -> float:
 
 
 def datetime_to_tdb_s(value: datetime) -> float:
+    if not isinstance(value, datetime):
+        raise TypeError("TDB conversion requires a datetime")
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     else:
@@ -34,6 +39,8 @@ def datetime_to_tdb_s(value: datetime) -> float:
 
 
 def tdb_s_to_datetime(tdb_s: float) -> datetime:
+    if not math.isfinite(tdb_s):
+        raise ValueError("TDB epoch must be finite")
     seconds = _time_converter().convert_time(
         input_value=tdb_s,
         input_scale=time_representation.TimeScales.tdb_scale,

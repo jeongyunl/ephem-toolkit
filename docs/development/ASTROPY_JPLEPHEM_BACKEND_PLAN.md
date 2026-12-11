@@ -17,12 +17,20 @@
   overrides and lazy provider loading are implemented.
 - [x] Separate TudatPy and Astropy time/frame modules are implemented and
   batch-bound at composition boundaries.
+- [x] TudatPy and Astropy UTC/datetime/POSIX TDB conversions agree within
+  1 microsecond for a post-1972 comparison matrix covering J2000, leap-second
+  boundaries, subsecond dates, and inverse conversions. Pre-1972 conversion
+  accuracy is explicitly out of scope.
+- [x] Time-conversion implementation objectives are complete: TT uses a finite
+  historical table ending at 2017-01-01, and the project policy assumes no
+  future leap seconds.
 - [x] TudatPy numerical propagation and SGP4/TLE-inspection modules are
   preserved behind backend-neutral plugin boundaries.
 - [x] Local direct-J2000 type-2 SPK reading through jplephem is implemented.
-- [~] Astropy TEME/GCRS/ITRS and time conversions are implemented and tested,
-  but broad independent-accuracy, IERS-policy and stale-data verification
-  remains incomplete.
+- [~] Astropy TEME/GCRS/ITRS and UTC/TDB conversions are implemented, with
+  focused Vallado frame-reference, leap-second, round-trip, IERS locking,
+  restore, prediction and out-of-range checks. A broad independent accuracy
+  matrix and a complete stale-IERS package/coverage policy remain incomplete.
 - [~] Tudat-free workflows, wheel/import checks and the CI matrix are in place;
   the matrix has not run remotely and the remaining platform/Python matrix is
   not fully verified.
@@ -202,10 +210,19 @@ implementation; the table is not an exhaustive compatibility guarantee.
 
 1. Implement accurate UTC/TDB conversions with precision-preserving Astropy time
    representations and explicit TT/TDB epoch and timezone semantics.
-   [x] Implemented, including UTC/datetime leap-second handling.
-2. Evaluate the existing TT leap-second and pre-1972 policy; document and
-   independently validate any behavioral improvements. [~] Shared TT behavior
-   is preserved; a broader independent audit of pre-1972 policy remains open.
+   [x] Implemented, including UTC/datetime leap-second handling, POSIX/datetime
+   round trips, Astropy and TudatPy finite-epoch checks, test coverage for
+   naive and non-UTC datetimes, and a direct post-1972 agreement matrix.
+   Agreement tolerance: `1 us` for TDB seconds and inverse UTC datetimes.
+2. Preserve the existing shared TT leap-second policy for the post-1972 scope.
+   Pre-1972 TT conversion accuracy is out of scope and not used as an accuracy
+   acceptance requirement. [x] Scope clarified; future/assumed leap-second
+   extrapolation remains distinguished from historical conversion data.
+   The toolkit policy is that there will be no additional leap seconds: the
+   leap-second table ends at the 2017-01-01 effective date, and later UTC
+   epochs retain the final historical TAI-UTC offset. Consequently, future
+   UTC/TT and UTC/TDB behavior is assumed rather than independently verified,
+   and no future leap-second update is provided by this implementation.
 3. Implement supported six-component TEME, geocentric inertial and ITRS
    conversions, including velocity transport, and quantify frame differences.
    [x] TEME/GCRS/ITRS implementation and Vallado 2006-6753 Appendix C reference
@@ -291,3 +308,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
 4. Implement time, frame and offline data support.
 5. Integrate affected workflows and any approved alternatives.
 6. Update documentation and verify the backend and platform matrix.
+
+**Time-conversion wrap-up:** complete. The next implementation area is
+**offline IERS and frame-data policy verification** (missing, stale,
+out-of-coverage, and cross-application behavior), because the core TEME/GCRS/
+ITRS implementation already passes its focused Vallado reference. After that,
+tackle approved SGP4 support or the remaining workflow/package verification
+matrix.

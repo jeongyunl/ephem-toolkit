@@ -23,6 +23,7 @@ References:
 
 from __future__ import annotations
 
+import math
 import re
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
@@ -74,7 +75,12 @@ _LEAP_SECOND_EFFECTIVE_DATES: tuple[datetime, ...] = (
     datetime(2015, 7, 1, tzinfo=timezone.utc),
     datetime(2017, 1, 1, tzinfo=timezone.utc),
 )
-"""UTC instants when each historical positive leap second took effect."""
+"""UTC instants when each historical positive leap second took effect.
+
+This table is finite and ends after 2017-01-01. The toolkit policy assumes
+that no additional leap seconds will occur, so future UTC epochs retain the
+last historical TAI-UTC offset.
+"""
 
 _LEAP_SECOND_EFFECTIVE_POSIX: tuple[float, ...] = tuple(
     effective_date.timestamp() for effective_date in _LEAP_SECOND_EFFECTIVE_DATES
@@ -115,6 +121,8 @@ def posix_to_tt_s(posix_s: float) -> float:
     float
         TT seconds since J2000 epoch (s).
     """
+    if not math.isfinite(posix_s):
+        raise ValueError("POSIX timestamp must be finite")
     leap_seconds: int = bisect_right(_LEAP_SECOND_EFFECTIVE_POSIX, posix_s)
     tai_minus_utc_s: float = _INITIAL_TAI_MINUS_UTC_SECONDS + leap_seconds
     utc_j2000_s: float = posix_s - _UTC_J2000_AS_POSIX_TIMESTAMP
@@ -157,6 +165,8 @@ def tt_s_to_datetime(tt_s: float) -> datetime:
     datetime
         UTC datetime object.
     """
+    if not math.isfinite(tt_s):
+        raise ValueError("TT epoch must be finite")
     leap_seconds: int = bisect_right(_LEAP_SECOND_TT_EFFECTIVE_SECONDS, tt_s)
     tai_minus_utc_s: float = _INITIAL_TAI_MINUS_UTC_SECONDS + leap_seconds
     utc_j2000_s: float = tt_s - tai_minus_utc_s - _TT_MINUS_TAI_SECONDS
@@ -170,11 +180,7 @@ def tt_minus_utc_seconds(tt_s: float) -> float:
     :func:`tt_s_to_datetime`, without converting the epoch to a datetime.
     """
     leap_seconds = bisect_right(_LEAP_SECOND_TT_EFFECTIVE_SECONDS, tt_s)
-    return (
-        _INITIAL_TAI_MINUS_UTC_SECONDS
-        + leap_seconds
-        + _TT_MINUS_TAI_SECONDS
-    )
+    return _INITIAL_TAI_MINUS_UTC_SECONDS + leap_seconds + _TT_MINUS_TAI_SECONDS
 
 
 # ===================================================================
