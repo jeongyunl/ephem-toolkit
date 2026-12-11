@@ -183,6 +183,14 @@ def tt_minus_utc_seconds(tt_s: float) -> float:
     return _INITIAL_TAI_MINUS_UTC_SECONDS + leap_seconds + _TT_MINUS_TAI_SECONDS
 
 
+def is_utc_leap_second(tt_s: float) -> bool:
+    """Return whether a TT epoch lies in a modeled positive UTC leap second."""
+    if not math.isfinite(tt_s):
+        raise ValueError("TT epoch must be finite")
+    index = bisect_right(_LEAP_SECOND_TT_EFFECTIVE_SECONDS, tt_s) - 1
+    return index >= 0 and tt_s < _LEAP_SECOND_TT_EFFECTIVE_SECONDS[index] + 1.0
+
+
 # ===================================================================
 # ISO 8601 parsing and formatting
 # ===================================================================

@@ -4,7 +4,7 @@ The `propagate-omm` utility loads an OMM or TLE input, selects the appropriate p
 
 ## Overview
 
-The command accepts an OMM file, a raw TLE file, or text from stdin, resolves a propagation window, and emits state vectors over the requested time interval. If the supplied input is a raw TLE or an OMM containing TLE parameters, the workflow uses TudatPy SGP4 propagation. Otherwise, it falls back to a two-body Keplerian propagation using the OMM mean elements.
+The command accepts an OMM file, a raw TLE file, or text from stdin, resolves a propagation window, and emits state vectors over the requested time interval. If the supplied input is a raw TLE or an OMM containing TLE parameters, the workflow uses the selected SGP4 provider. Otherwise, it falls back to a two-body Keplerian propagation using the OMM mean elements.
 
 ## Synopsis
 
@@ -186,10 +186,12 @@ propagate-omm --help
 
 ## Dependencies
 
-- TudatPy.
+- SGP4 inputs require TudatPy, or Astropy and the optional `ephem-toolkit[sgp4]` extra.
 - Python standard library.
 - Local OEM, OMM, TLE, and time utility modules.
-- SPICE kernels such as `naif0012.tls` and `pck00011.tpc` when SGP4 propagation is used.
+- The TudatPy provider requires local SPICE kernels; the optional provider
+  requires local IERS coverage, warns for predictions and rejects instants
+  during UTC leap seconds. OMM inputs are converted to TLE before propagation.
 
 ## Related Tools
 

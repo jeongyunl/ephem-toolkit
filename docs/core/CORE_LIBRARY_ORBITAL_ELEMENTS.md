@@ -219,11 +219,13 @@ DSSTPropagator(
 
 **Module**: `ephem_toolkit.core.propagator.sgp4`
 
-SGP4 propagator wrapping TudatPy's `environment_setup.ephemeris.sgp4`. Requires `tudatpy`.
+SGP4 propagator using TudatPy or Astropy with the optional
+`ephem-toolkit[sgp4]` extra.
 
 - Initial state: `Tle` object (from `core.tle`)
 - Epoch derived from TLE `epoch_year`/`epoch_day` fields
-- The TudatPy import is deferred until initialization, but the constructor immediately calls `set_initial_state`, so constructing this propagator requires TudatPy.
+- The provider is selected at construction. The alternative uses WGS-72 and
+  requires offline IERS coverage; it rejects UTC leap-second instants.
 
 ### Usage
 

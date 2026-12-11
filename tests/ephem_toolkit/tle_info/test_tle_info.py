@@ -15,7 +15,7 @@ import pytest
 import ephem_toolkit.core.propagator
 import ephem_toolkit.tle_info.__main__ as tle_info_entry
 import ephem_toolkit.core.backends.tudatpy.tle_info as tudat_tle_info
-from ephem_toolkit.core.backend import BackendError, use_backend
+from ephem_toolkit.core.backend import use_backend
 from ephem_toolkit.tle_info.tle_info_cli import build_arg_parser, parse_arguments
 
 
@@ -87,9 +87,10 @@ def test_main_reports_missing_tudatpy_dependency(monkeypatch) -> None:
             tudat_tle_info.run(["orbit.tle"])
 
 
-def test_main_rejects_unsupported_explicit_backend() -> None:
-    with use_backend("astropy"), pytest.raises(BackendError, match="tle-info"):
-        tle_info_entry.main(["orbit.tle"])
+def test_main_reports_unreadable_tle_with_astropy(tmp_path) -> None:
+    pytest.importorskip("sgp4")
+    with use_backend("astropy"), pytest.raises(RuntimeError, match="Error loading TLE"):
+        tle_info_entry.main([str(tmp_path / "missing.tle")])
 
 
 def test_main_prints_tle_summary_with_fake_tudatpy(

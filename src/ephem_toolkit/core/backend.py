@@ -60,7 +60,15 @@ class FrameBackend(Protocol):
 class Sgp4Backend(Protocol):
     """SGP4 ephemeris construction supplied by a backend module."""
 
-    def create_ephemeris(self, line1: str, line2: str, body_name: str): ...
+    def create_ephemeris(
+        self, line1: str, line2: str, body_name: str
+    ) -> Sgp4Ephemeris: ...
+
+
+class Sgp4Ephemeris(Protocol):
+    """Earth-centered J2000 state provider accepting TT seconds since J2000."""
+
+    def cartesian_state(self, epoch_tt_s: float) -> np.ndarray: ...
 
 
 class TleInfoBackend(Protocol):
@@ -81,7 +89,12 @@ _CAPABILITIES = {
     "tudatpy": frozenset(
         {"time", "frames", "sgp4", "numerical", "tle-info"}
     ),
-    "astropy": frozenset({"time", "frames"}),
+    "astropy": frozenset({"time", "frames", "sgp4", "tle-info"}),
+}
+
+_OPTIONAL_DEPENDENCIES = {
+    ("astropy", "sgp4"): "sgp4",
+    ("astropy", "tle-info"): "sgp4",
 }
 
 
@@ -170,10 +183,15 @@ def load_backend(capability: str) -> object:
         )
 
     candidates = ("tudatpy", "astropy") if choice == "auto" else (choice,)
+    missing_sgp4 = False
     for candidate in candidates:
         if capability not in _CAPABILITIES[candidate]:
             continue
         if importlib.util.find_spec(candidate) is None:
+            continue
+        dependency = _OPTIONAL_DEPENDENCIES.get((candidate, capability))
+        if dependency is not None and importlib.util.find_spec(dependency) is None:
+            missing_sgp4 = True
             continue
         importlib.import_module(candidate)
         if capability == "time":
@@ -191,6 +209,11 @@ def load_backend(capability: str) -> object:
 
     if choice != "auto" and capability not in _CAPABILITIES[choice]:
         raise BackendError(f"Backend {choice!r} does not support {capability}")
+    if missing_sgp4:
+        raise BackendError(
+            f"No available backend supports {capability}; requested {choice!r}. "
+            "Install the optional SGP4 dependency with ephem-toolkit[sgp4]"
+        )
     raise BackendError(
         f"No available backend supports {capability}; "
         f"requested {choice!r}"

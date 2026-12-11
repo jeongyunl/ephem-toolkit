@@ -201,8 +201,12 @@ Frame conversion can explicitly use TudatPy+SPICE, TudatPy+IAU 2006, or
 Astropy; Astropy uses locally installed IERS data. `xform-oem --frame-method`
 selects the method, with `auto` using the configured backend and TudatPy's IAU
 2006 model when TudatPy is selected. Legacy ITRF1993 input labels normalize to
-ITRF. SGP4 and Tudat numerical propagation are not implemented by Astropy and
-jplephem alone. `LocalSpk` reads direct type-2 J2000 SPK segments from a local
+ITRF. For SGP4 without TudatPy, install `ephem-toolkit[sgp4]`; the optional
+provider uses WGS-72 SGP4 and Astropy for TEME-to-J2000 conversion. Its epochs
+must be covered by the locally installed IERS data; UTC leap-second instants
+are rejected because SGP4's UTC Julian-date convention cannot represent them
+unambiguously. Numerical propagation remains Tudat-only. `LocalSpk` reads direct
+type-2 J2000 SPK segments from a local
 file without changing the SPICE kernel pool; it does not resolve multi-segment
 chains or replace arbitrary SPICE kernels.
 See the [backend plan](docs/development/ASTROPY_JPLEPHEM_BACKEND_PLAN.md)

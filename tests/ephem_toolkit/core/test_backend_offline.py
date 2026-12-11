@@ -9,6 +9,92 @@ from pathlib import Path
 import pytest
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("sgp4") is None, reason="optional sgp4 is not installed"
+)
+def test_sgp4_cli_workflows_without_tudat_or_network(tmp_path: Path) -> None:
+    code = """
+import importlib.abc
+import importlib.util
+import socket
+import sys
+from pathlib import Path
+import numpy as np
+
+original_find_spec = importlib.util.find_spec
+def find_spec(name, *args, **kwargs):
+    return None if name == "tudatpy" else original_find_spec(name, *args, **kwargs)
+importlib.util.find_spec = find_spec
+class BlockTudat(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "tudatpy" or fullname.startswith("tudatpy."):
+            raise AssertionError("TudatPy was imported")
+        return None
+sys.meta_path.insert(0, BlockTudat())
+def no_network(*args, **kwargs):
+    raise AssertionError("network access attempted")
+socket.socket.connect = no_network
+
+from ephem_toolkit.core.ccsds.oem import CcsdsOem
+from ephem_toolkit.core.backend import use_backend
+from ephem_toolkit.oem_to_omm.fit_tle.refinement import (
+    evaluate_tle_states_for_offsets_m,
+)
+from ephem_toolkit.oem_to_omm.__main__ import main as oem_to_omm
+from ephem_toolkit.propagate_tle.__main__ import main as propagate_tle
+from ephem_toolkit.propagate_omm.__main__ import main as propagate_omm
+from ephem_toolkit.tle_info.__main__ import main as tle_info
+from ephem_toolkit.tle_to_omm.__main__ import main as tle_to_omm
+
+directory = Path(sys.argv[1])
+tle = directory / "input.tle"
+tle.write_text(
+    "VANGUARD 1\\n"
+    "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753\\n"
+    "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667\\n"
+)
+omm = directory / "input.omm"
+tle_output = directory / "tle.oem"
+omm_output = directory / "omm.oem"
+tle_info([str(tle), "--backend", "astropy"])
+tle_to_omm([str(tle), "-o", str(omm)])
+options = ["--duration", "1m", "--step", "30", "--backend", "astropy"]
+assert propagate_tle([str(tle), "-o", str(tle_output), *options]) == 0
+assert propagate_omm([str(omm), "-o", str(omm_output), *options]) == 0
+a = CcsdsOem.from_file(tle_output)
+b = CcsdsOem.from_file(omm_output)
+assert a.meta.ref_frame == b.meta.ref_frame == "EME2000"
+assert len(a.states) == len(b.states) == 3
+for (epoch_a, state_a), (epoch_b, state_b) in zip(a.states, b.states):
+    assert epoch_a == epoch_b
+    np.testing.assert_allclose(state_a, state_b, rtol=0, atol=0.01)
+lines = tle.read_text().splitlines()[-2:]
+with use_backend("astropy"):
+    fitted_states = evaluate_tle_states_for_offsets_m(*lines, [0.0, 30.0, 60.0])
+assert len(fitted_states) == len(a.states)
+for state, (_, expected) in zip(fitted_states, a.states):
+    np.testing.assert_allclose(state, expected, rtol=0, atol=0.01)
+fitted_omm = directory / "fitted.omm"
+oem_to_omm([str(tle_output), "-o", str(fitted_omm), "--fit-model", "sgp4",
+            "--tle-refinement", "none", "--backend", "astropy"])
+assert "MEAN_ELEMENT_THEORY" in fitted_omm.read_text()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "EPHEM_TOOLKIT_BACKEND": "tudatpy",
+            "XDG_CONFIG_HOME": str(tmp_path),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "NORAD catalog number: 5" in result.stdout
+    assert "Keplerian state at initial epoch:" in result.stdout
+
+
 @pytest.mark.parametrize("hide_tudat", ["import-blocker", "isolated-path"])
 def test_astropy_backend_without_tudat_or_network(
     tmp_path: Path, hide_tudat: str
@@ -287,8 +373,6 @@ assert data.series[0].values.shape == (len(data.epochs_tt_s), 3)
 @pytest.mark.parametrize(
     ("module", "filename", "arguments", "capability"),
     [
-        ("ephem_toolkit.tle_info", "ISS-ZARYA_1998-067A.tle", [], "tle-info"),
-        ("ephem_toolkit.propagate_tle", "ISS-ZARYA_1998-067A.tle", ["-o", "-"], "sgp4"),
         (
             "ephem_toolkit.tle_to_opm",
             "ISS-ZARYA_1998-067A.tle",
@@ -310,7 +394,15 @@ def test_cli_backend_overrides_environment(
     result = subprocess.run(
         [
             sys.executable,
-            "-m",
+            "-c",
+            (
+                "import importlib.util, runpy, sys; "
+                "find = importlib.util.find_spec; "
+                "importlib.util.find_spec = lambda name, *a, **k: "
+                "None if name == 'sgp4' else find(name, *a, **k); "
+                "module = sys.argv.pop(1); "
+                "runpy.run_module(module, run_name='__main__')"
+            ),
             module,
             str(input_file),
             *arguments,
@@ -327,4 +419,5 @@ def test_cli_backend_overrides_environment(
         },
     )
     assert result.returncode != 0
-    assert f"Backend 'astropy' does not support {capability}" in result.stderr
+    assert f"No available backend supports {capability}" in result.stderr
+    assert "ephem-toolkit[sgp4]" in result.stderr

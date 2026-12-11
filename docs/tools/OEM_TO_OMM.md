@@ -99,7 +99,7 @@ The script supports three TLE refinement strategies selected with `--tle-refinem
 #### Cartesian refinement (`--tle-refinement cartesian`, default)
 
 - Minimizes SGP4 Cartesian state residual at epoch
-- Uses TudatPy for SGP4 propagation
+- Uses the selected SGP4 provider for propagation
 - Refines the six mean-element parameters against the epoch Cartesian state
 - Uses Gauss-Newton iteration with backtracking line search
 
@@ -113,7 +113,7 @@ The script supports three TLE refinement strategies selected with `--tle-refinem
 
 - Skips epoch state matching entirely
 - Uses only regression-based mean element estimation
-- Skips epoch-state refinement; later SGP4 arc scoring still requires TudatPy
+- Skips epoch-state refinement; later SGP4 arc scoring still requires an SGP4 provider
 
 ### Estimation Pipeline
 
@@ -127,7 +127,7 @@ The SGP4 fit follows this workflow. Its mean-element and B* estimates use the fu
 
 ### Dependencies
 
-- TudatPy (required for SGP4 propagation used by the SGP4 fit, including its arc scoring)
+- TudatPy, or `ephem-toolkit[sgp4]` with covered offline IERS data, for SGP4 fitting and arc scoring
 - NumPy
 - `ephem_toolkit.core.ccsds.oem`, `ephem_toolkit.core.consts`, `ephem_toolkit.core.time_utils`, `ephem_toolkit.core.tle`
 - `ephem_toolkit.oem_to_omm.fit_common`, `ephem_toolkit.oem_to_omm.fit_tle_main`
@@ -169,7 +169,7 @@ Key algorithmic features:
 ### Refinement Method Selection
 
 - Use **Cartesian refinement** when you want direct SGP4 Cartesian matching at the epoch
-- Use **Keplerian refinement** to avoid Cartesian epoch-state refinement; the overall SGP4 fit still requires TudatPy for propagation and arc scoring
+- Use **Keplerian refinement** to avoid Cartesian epoch-state refinement; the overall SGP4 fit still requires an SGP4 provider for propagation and arc scoring
 - Use **no refinement** to skip epoch-state matching, not to avoid the SGP4 dependency
 
 ### B* Drag Term
@@ -241,7 +241,7 @@ Related commands and modules:
 - `oem-to-omm` — fit mean elements from a CCSDS OEM and write an OMM
 - `ephem_toolkit.core.tle` — shared `Tle` dataclass with stream, file, and text I/O methods
 - `omm-to-tle` — convert an SGP4 OMM to TLE text
-- `propagate-tle` — propagate a TLE with TudatPy SGP4 and print OEM-like states
+- `propagate-tle` — propagate a TLE with SGP4 and print OEM-like states
 - `propagate-omm` — propagate an OMM or TLE input and emit OEM output with automatic solver selection
 
 ### Overall pipeline
@@ -352,7 +352,7 @@ Implementation notes captured in the original investigation:
 
 ### `refine_estimated_fields_keplerian_match`
 
-This refinement step does not itself call SGP4. It minimizes the residual between the TLE's osculating Keplerian elements (computed via `core.convert_tle.tle_to_osculating_keplerian` with J2 short-period corrections) and the reference osculating elements derived from the input Cartesian state. The full SGP4 fit still requires TudatPy for subsequent arc scoring.
+This refinement step does not itself call SGP4. It minimizes the residual between the TLE's osculating Keplerian elements (computed via `core.convert_tle.tle_to_osculating_keplerian` with J2 short-period corrections) and the reference osculating elements derived from the input Cartesian state. The full SGP4 fit still requires an SGP4 provider for subsequent arc scoring.
 
 ### Algorithm outline
 
@@ -479,7 +479,7 @@ oem-to-omm --fit-model sgp4 --fit-span 3h -v input.oem -o output.omm
 
 - Python standard library
 - NumPy (for numerical computations)
-- TudatPy (required for SGP4 propagation in SGP4 fitting)
+- TudatPy or `ephem-toolkit[sgp4]` for SGP4 propagation in SGP4 fitting
 - `ephem_toolkit.core.tle` — TLE dataclass and formatting
 - `ephem_toolkit.core.kepler` — Keplerian element conversions
 - `ephem_toolkit.core.ccsds.oem` — OEM parsing

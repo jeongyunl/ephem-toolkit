@@ -20,7 +20,7 @@ Propagator interfaces, orbital element conversions, and Brouwer/DSST mean-elemen
 - **ephem_toolkit.core.propagator.kepler** - `KeplerPropagator` (two-body), Cartesian ↔ Keplerian conversions, anomaly conversions, mean motion utilities
 - **ephem_toolkit.core.propagator.brouwer_j2** - `BrouwerJ2Propagator` (J2 mean-element), Brouwer mean ↔ osculating conversions, J2 secular propagation
 - **ephem_toolkit.core.propagator.dsst** - `DSSTPropagator` and DSST mean-element conversions
-- **ephem_toolkit.core.propagator.sgp4** - `Sgp4Propagator` (TudatPy SGP4; requires tudatpy)
+- **ephem_toolkit.core.propagator.sgp4** - `Sgp4Propagator` (TudatPy or Astropy with the optional `sgp4` extra)
 - **ephem_toolkit.core.propagator.numerical** - `NumericalPropagator` for perturbed Cartesian propagation (requires tudatpy)
 
 ### 3. [TLE, OMM, OEM & OPM](CORE_LIBRARY_TLE_OMM.md)
@@ -63,7 +63,7 @@ OEM data slicing and interpolation utilities.
 - Two-body Keplerian: `KeplerPropagator(initial_state=KeplerianState(...), mu_m3_s2=...)`
 - J2 secular mean-element: `BrouwerJ2Propagator(initial_state=KeplerianState(...), ...)`
 - DSST mean-element: `DSSTPropagator(initial_state=KeplerianState(...), ...)`; DSST and Brouwer mean elements are model-specific and not interchangeable
-- SGP4 (TLE): `Sgp4Propagator(initial_state=tle_obj)` (requires tudatpy)
+- SGP4 (TLE): `Sgp4Propagator(initial_state=tle_obj)` (requires TudatPy or `ephem-toolkit[sgp4]`)
 - Perturbed Cartesian: `create_numerical_propagator(config, initial_state)` (requires tudatpy)
 - `propagate_to` and `propagate_by` use `OutputMode`; `FINAL` returns `(epoch_s, Cartesian_state)`, `TRAJECTORY` returns samples, and `NONE` advances without returning a state
 - See: [Orbital Elements & Propagators](CORE_LIBRARY_ORBITAL_ELEMENTS.md)

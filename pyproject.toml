@@ -27,6 +27,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+sgp4 = ["sgp4>=2.25"]
 plotting = ["matplotlib>=3.7"]
 playback = ["wxPython>=4.2.4", "matplotlib>=3.7", "pyproj>=3.5"]
 vtk = ["vtk>=9.2,<9.7"]

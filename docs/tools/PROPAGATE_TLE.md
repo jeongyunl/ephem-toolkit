@@ -1,6 +1,6 @@
 # TLE Propagation Utility
 
-The `propagate-tle` utility loads a TLE, propagates it with TudatPy SGP4, and writes an OEM-like state history.
+The `propagate-tle` utility loads a TLE, propagates it with SGP4, and writes an OEM-like state history.
 
 ## Overview
 
@@ -127,12 +127,15 @@ propagate-tle --help
 
 ## Dependencies
 
-- TudatPy.
+- TudatPy, or Astropy and the optional `ephem-toolkit[sgp4]` extra.
 - Python standard library.
 - Local OEM and time utility modules.
 
-The command loads the `naif0012.tls` and `pck00011.tpc` SPICE kernels through
-TudatPy data paths.
+The TudatPy provider loads `naif0012.tls` and `pck00011.tpc` through TudatPy
+data paths. The optional provider uses WGS-72 and offline Astropy IERS data for
+TEME-to-J2000 conversion; uncovered epochs fail and predictions warn. It
+rejects instants within a UTC leap second and does not support Alpha-5 TLE
+catalog numbers through the toolkit parser.
 
 ## Related Tools
 

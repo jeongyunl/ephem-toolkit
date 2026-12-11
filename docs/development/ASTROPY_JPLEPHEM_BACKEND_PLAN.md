@@ -40,7 +40,9 @@
 - [~] Tudat-free workflows, wheel/import checks and the CI matrix are in place;
   the matrix has not run remotely and the remaining platform/Python matrix is
   not fully verified.
-- [ ] Astropy/jplephem SGP4 is not implemented.
+- [~] The optional `sgp4` provider implements TLE inspection and SGP4/SDP4
+  propagation using Astropy frames; broader accuracy, performance and
+  cross-platform verification remain open.
 - [ ] Astropy/jplephem numerical propagation is not implemented.
 - [ ] Arbitrary SPICE frames and SPICE text/kernel loading parity remain
   Tudat-only; the named Earth-rotation method uses ITRF93 internally.
@@ -78,8 +80,9 @@ Python APIs, and documenting unsupported capabilities.
   adding backend selection and clear unsupported-operation errors.
 - Backend computations run offline using packaged or user-provided local data.
   Existing explicitly network-based tools are outside this requirement.
-- Evaluate additional SGP4 and numerical propagation libraries and obtain
-  approval before adding them. Do not silently substitute different models.
+- The optional `sgp4` dependency was approved; evaluate any additional
+  numerical propagation libraries and obtain approval before adding them.
+  Do not silently substitute different models.
 - Preserve Tudat capabilities and document what Astropy and jplephem alone
   cannot provide, including SPICE frame/kernels and numerical dynamics.
 
@@ -108,7 +111,7 @@ implementation; the table is not an exhaustive compatibility guarantee.
 | Arbitrary SPICE frames and kernels | Supported where local Tudat/SPICE kernels and frames are available. | Unsupported; Astropy ITRS is not a substitute. |
 | Ground Track of inertial OEM states | Converts to public ITRF using automatic frame-method selection. | Supported through Astropy ITRS with local IERS data; auto selection uses Astropy when TudatPy is unavailable. |
 | Local SPK planetary ephemeris | Available to Tudat through SPICE | The shared `LocalSpk` reader supports direct J2000 type-2 segments; chain resolution, aberration corrections and other types are unsupported. |
-| TLE inspection and SGP4 propagation/fitting | Supported | Unsupported: Astropy and jplephem do not supply SGP4. |
+| TLE inspection and SGP4 propagation/fitting | Supported | Conditional: install `ephem-toolkit[sgp4]`; WGS-72 SGP4/SDP4 and Astropy TEME-to-J2000 conversion require offline IERS coverage. UTC leap-second instants and Alpha-5 TLE catalog numbers are unsupported. |
 | Perturbed numerical propagation/fitting | Supported with Tudat kernels and force models | Unsupported: Astropy and jplephem do not supply an integrator or Tudat's gravity, drag, SRP and dependent-variable models. |
 | Existing Kepler, Brouwer and DSST models | Shared toolkit implementations | Shared toolkit implementations; model-specific prerequisites still apply. |
 
@@ -132,12 +135,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
   validates direct type-2 segment coverage and frame. It uses jplephem without
   mutating the process-global SPICE kernel pool. It is not a replacement for
   arbitrary SPICE kernel loading, chained body states, or force models.
-- Potential additions for later approval: the
-  [sgp4](https://pypi.org/project/sgp4/) package provides TLE/OMM SGP4
-  propagation in TEME; [SciPy solve_ivp](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)
-  supplies numerical ODE integration but not the required force models.
-  Their licenses, supported platforms, fidelity and integration have not
-  been evaluated sufficiently for adoption. Neither has been added.
+- The approved [sgp4](https://pypi.org/project/sgp4/) extra provides an
+  alternative SGP4 provider. [SciPy solve_ivp](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)
+  supplies numerical ODE integration but not the required force models; its
+  full suitability has not been evaluated.
 - An offline subprocess test blocks TudatPy and network access while
   propagating a Kepler OMM and transforming its OEM with Astropy. A full test
   run reported 2,353 passed and six Play-OEM failures, all reproduced against
@@ -145,6 +146,68 @@ implementation; the table is not an exhaustive compatibility guarantee.
   tests also passed. A built wheel was imported without TudatPy, and a
   Tudat-free CI matrix covers Python 3.9, 3.11 and 3.13 on Linux, macOS and
   Windows. The matrix has not yet run remotely.
+
+## SGP4 candidate evaluation
+
+**Decision:** The user approved integrating `sgp4` as an optional provider.
+The evaluation below is historical; the following implementation evidence
+does not establish general equivalence across all epochs and orbit types.
+
+- **Integration evidence:** Vallado near-Earth and deep-space TEME reference
+  vectors at two epochs per orbit pass within 0.01 m position and 0.00001 m/s
+  per component, with WGS-72. Two orbits at three epochs each agree with the
+  Tudat J2000 provider within 10 m and 0.01 m/s vector norms. Offline tests
+  block Tudat and network access for TLE/OMM propagation, TLE inspection and
+  a short SGP4 fit. These are focused cases, not general error bounds.
+- **Limitations:** The provider uses the toolkit's TT/UTC policy and split
+  Julian dates, rejects instants inside positive UTC leap seconds, surfaces
+  SGP4 error codes, and requires offline IERS coverage for frame conversion.
+  The toolkit TLE parser does not accept Alpha-5 catalog numbers. OMM is
+  converted to TLE first. Python 3.9 resolves `sgp4` 2.25; other platforms,
+  the broader frame-accuracy matrix and performance remain to be verified.
+
+- **License and maintenance:** The project publishes an
+  [MIT license](https://github.com/brandon-rhodes/python-sgp4/blob/master/LICENSE);
+  its [repository](https://github.com/brandon-rhodes/python-sgp4) is active and
+  was not archived when checked. The package includes Vallado-based C++ and
+  pure-Python implementations.
+- **Python and platforms:** The [2.25 release](https://pypi.org/project/sgp4/2.25/)
+  lists Python 3.9 and supplies CPython 3.9 wheels for macOS, Linux and Windows,
+  plus a universal Python wheel. PyPI metadata for
+  [2.27](https://pypi.org/pypi/sgp4/2.27/json) excludes Python 3.9, as does
+  2.26. Any approved dependency specification must preserve Python 3.9, for
+  example by resolving 2.25 there; actual supported-platform installs remain
+  to be tested. The project's C++ acceleration is optional, with a slower
+  Python fallback.
+- **Scientific/API fit:** The package returns TEME position in km and velocity
+  in km/s, not the toolkit's J2000 SI state. It defaults to WGS-72, supports
+  SGP4 and deep-space SDP4, accepts two-part Julian dates and returns explicit
+  error codes. Its OMM support is described as experimental. See the
+  [package documentation](https://pypi.org/project/sgp4/2.25/).
+  An adapter must bind an appropriate TEME-to-J2000 converter once, convert
+  units and TT epochs correctly, and surface every nonzero propagation error.
+  The current OMM workflow first converts OMM to TLE; direct OMM support would
+  require separate validation. The package supports Alpha-5 catalog numbers,
+  but the toolkit's current TLE parser expects an integer field.
+- **Local evidence:** The already-installed 2.25 accelerated build on
+  Python 3.9 passed its three upstream Vallado `tcppver.out` checks, including
+  the pure-Python legacy path. These compare against the related Vallado
+  reference implementation, not independently measured satellite positions.
+  An exploratory comparison used four Vallado verification TLEs (00005,
+  06251, 08195 and 14128), epochs 0, 360, 1440 and 4320 minutes after each
+  TLE epoch, WGS-72 and Astropy TEME-to-J2000 conversion. Compared with the
+  existing TudatPy J2000 propagator, position differences were approximately
+  1.3–5.2 m and velocity differences 0.00039–0.00280 m/s in vector norm.
+  These model/frame-dependent comparisons are not acceptance tolerances or
+  proof of equivalent results across all epochs and orbit types.
+- **Original integration checklist:** Independently validate near-Earth and deep-space cases,
+  error codes including decay, gravity constants, epoch and leap-boundary
+  handling, TEME-to-J2000 velocity transport, and SI/output metadata. Test
+  TLE/OMM workflows, `tle-info`, fitting and composed CLI paths without Tudat
+  or network access, and check performance of both acceleration paths. Review
+  how a missing optional package is distinguished from a broken installation.
+  Obtain user approval before introducing the package. Focused checks are
+  recorded above; the complete matrix and performance checks remain open.
 
 ## High-level objective 1: Establish capability and accuracy contracts
 
@@ -163,8 +226,9 @@ implementation; the table is not an exhaustive compatibility guarantee.
    models and dependent variables. [x] The capability matrix covers implemented
    and Tudat-only capabilities.
 4. Evaluate optional propagation implementations, licenses, platforms and
-   fidelity; obtain approval before adding dependencies. [ ] Not started beyond
-   identifying candidates; no extra dependency was approved or added.
+   fidelity; obtain approval before adding dependencies. [~] The approved
+   optional SGP4 provider is integrated; numerical-propagation alternatives
+   remain unevaluated.
 5. Define scientifically justified quantitative tolerances and independently
    sourced reference vectors before implementing each equivalent operation.
    [~] The Vallado frame reference and separate accuracy tests pass; the
@@ -289,7 +353,9 @@ implementation; the table is not an exhaustive compatibility guarantee.
    and OEM conversion workflows.
 3. If an SGP4 package is approved, verify its epoch, error, gravity, frame and
    SI conventions before enabling TLE workflows; otherwise clearly report the
-   missing capability. [ ] Open; Astropy/jplephem SGP4 remains unsupported.
+   missing capability. [~] The optional provider, selection, focused reference
+   vectors, leap-boundary/error tests and offline workflows are implemented;
+   broader independent accuracy and platform validation remain open.
 4. Preserve Tudat numerical propagation and fitting; add only approved,
    independently verified alternatives and reject unsupported model options.
    [~] Tudat numerical workflows remain supported; Astropy alternatives are
@@ -360,6 +426,6 @@ verification; staleness is assessed by epoch coverage and data status.
 **Frame-conversion API wrap-up:** the public API and `xform-oem` method
 selection are implemented. Mismatch, atomic-batch, metadata, inverse-reference
 and selected offline workflow checks pass locally; broader independent
-frame/IERS accuracy and platform verification remain open. The next
-implementation decision is whether to evaluate and add an approved SGP4
-package, or proceed first with the remaining frame and workflow/package matrix.
+frame/IERS accuracy and platform verification remain open. SGP4 now has an
+approved optional provider; broader accuracy, performance and package-matrix
+checks remain. Numerical-propagation alternatives remain a separate decision.

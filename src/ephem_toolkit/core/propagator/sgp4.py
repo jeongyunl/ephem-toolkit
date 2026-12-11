@@ -1,7 +1,4 @@
-"""SGP4 propagator wrapping TudatPy's SGP4 ephemeris.
-
-Requires tudatpy. Import is deferred to avoid loading tudatpy at module level.
-"""
+"""Backend-neutral SGP4 propagator."""
 
 from __future__ import annotations
 
@@ -16,11 +13,8 @@ from .base import Propagator
 class Sgp4Propagator(Propagator[tle.Tle]):
     """SGP4 propagator built from a NORAD TLE.
 
-    Wraps TudatPy's ``environment_setup.ephemeris.sgp4`` ephemeris.
-    Requires tudatpy to be installed.
-
-    TudatPy converts the SGP4 TEME state to its configured inertial frame;
-    this wrapper uses the API default Earth/J2000 frame.
+    Uses TudatPy when available, or Astropy and the optional ``sgp4`` package.
+    Both return Earth-centered J2000 states in SI units.
 
     Initial state is a :class:`~ephem_toolkit.core.tle.Tle` object.
     The epoch is derived from the TLE's ``epoch_year``/``epoch_day`` fields.
