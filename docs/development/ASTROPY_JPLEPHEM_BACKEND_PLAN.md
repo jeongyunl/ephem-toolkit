@@ -34,8 +34,9 @@
 - [x] Local direct-J2000 type-2 SPK reading through jplephem is implemented.
 - [~] Astropy TEME/GCRS/ITRS and UTC/TDB conversions are implemented. Toolkit
   operations pin packaged IERS-A data, disable downloads, reject missing or
-  uncovered data, and warn for predicted Earth orientation. A broad independent
-  accuracy matrix and stale-package policy remain incomplete.
+  uncovered UT1 or polar motion, and warn for predictions of either. The
+  coverage-based staleness policy is documented; a broader independent
+  frame-accuracy matrix remains incomplete.
 - [~] Tudat-free workflows, wheel/import checks and the CI matrix are in place;
   the matrix has not run remotely and the remaining platform/Python matrix is
   not fully verified.
@@ -103,9 +104,9 @@ implementation; the table is not an exhaustive compatibility guarantee.
 | UTC/POSIX and TDB conversion | Supported | Supported by Astropy; Python `datetime` cannot represent a leap-second label. |
 | TT and UTC conversion | Shared toolkit implementation | Shared toolkit implementation, including its documented leap-second policy. |
 | TEME, J2000-family aliases and ITRF state conversion | Supported | Supported with local IERS data; ITRF uses Astropy ITRS. |
-| Frame implementation selection | `tudatpy-spice`, `tudatpy-iau2006`, or `auto` selects TudatPy; the explicit SPICE method uses internal ITRF93. | `astropy` or `auto` selects Astropy ITRS. Legacy ITRF1993/ITRF93 inputs normalize to public ITRF. |
+| Frame implementation selection | `tudatpy-spice` and `tudatpy-iau2006` select TudatPy; the explicit SPICE method uses internal ITRF93. `auto` follows general backend selection. | `astropy` selects Astropy ITRS; `auto` follows general backend selection. Legacy ITRF1993/ITRF93 inputs normalize to public ITRF. |
 | Arbitrary SPICE frames and kernels | Supported where local Tudat/SPICE kernels and frames are available. | Unsupported; Astropy ITRS is not a substitute. |
-| Ground Track of inertial OEM states | Converts to public ITRF using the configured frame method. | Supported through Astropy ITRS with local IERS data; auto selection uses Astropy when TudatPy is unavailable. |
+| Ground Track of inertial OEM states | Converts to public ITRF using automatic frame-method selection. | Supported through Astropy ITRS with local IERS data; auto selection uses Astropy when TudatPy is unavailable. |
 | Local SPK planetary ephemeris | Available to Tudat through SPICE | The shared `LocalSpk` reader supports direct J2000 type-2 segments; chain resolution, aberration corrections and other types are unsupported. |
 | TLE inspection and SGP4 propagation/fitting | Supported | Unsupported: Astropy and jplephem do not supply SGP4. |
 | Perturbed numerical propagation/fitting | Supported with Tudat kernels and force models | Unsupported: Astropy and jplephem do not supply an integrator or Tudat's gravity, drag, SRP and dependent-variable models. |
@@ -123,8 +124,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
   installed IERS data; the SPICE Earth-orientation method and arbitrary SPICE
   transformations remain Tudat-only. Toolkit operations pin IERS-A data, disable downloads and restore
   temporary settings. Missing data, uncovered epochs and IERS-A predictions
-  have explicit errors or warnings. Other Astropy users in the same process
-  need external synchronization; stale-package policy review remains open.
+  have explicit errors or warnings. Both UT1 and polar motion are checked.
+  Package age alone does not determine validity: covered historical data are
+  accepted, predictions warn, and uncovered epochs fail. Other Astropy users
+  in the same process need external synchronization.
 - The backend-independent `LocalSpk` reader binds one explicit local file and
   validates direct type-2 segment coverage and frame. It uses jplephem without
   mutating the process-global SPICE kernel pool. It is not a replacement for
@@ -199,8 +202,9 @@ implementation; the table is not an exhaustive compatibility guarantee.
    `tudatpy-spice`, `tudatpy-iau2006`, and `astropy`.
    `bind_frame_conversion` normalizes frame names, binds one implementation,
    validates six-component SI states and returns one repeated-state converter.
-   [~] Add final mismatch, atomic-batch, canonical-metadata and inverse
-   accuracy coverage.
+   [x] Explicit method/backend conflicts, unavailable methods, calculation
+   errors, later-epoch batch failures, canonical metadata and inverse reference
+   cases have focused tests.
 
 ## High-level objective 3: Implement backend discovery and selection
 
@@ -246,7 +250,11 @@ implementation; the table is not an exhaustive compatibility guarantee.
 3. Implement supported six-component TEME, geocentric inertial and ITRS
    conversions, including velocity transport, and quantify frame differences.
    [x] TEME/GCRS/ITRS implementation and Vallado 2006-6753 Appendix C reference
-   check pass; the public API now separates general backend selection from
+   checks pass in both directions. The TudatPy TEME/J2000 matrix direction was
+   corrected; both backends also pass Vallado's 2000 TEME/J2000 example in both
+   directions within 2 m and 0.002 m/s per component. Multi-epoch backend
+   comparisons are supplementary, not independent proof. The public API
+   separates general backend selection from
    `FrameConversionMethod` and binds one converter for a state batch. Broader
    independent frame-data validation remains open.
 4. Keep the TudatPy+SPICE Earth-rotation method and arbitrary SPICE
@@ -258,8 +266,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
    staleness and errors without undocumented global configuration changes.
    [~] Toolkit IERS locking, local IERS-A pinning, prediction warnings,
    missing/out-of-coverage errors and local SPK coverage are implemented.
-   External threads that call Astropy directly still require synchronization;
-   stale-package policy and the broad IERS accuracy matrix need further review.
+   A truncated IERS table is tested, and predictions or missing coverage in
+   either UT1 or polar motion are checked. Staleness uses coverage and data
+   status, not a package-age cutoff. External threads that call Astropy directly
+   still require synchronization; the broad IERS accuracy matrix remains open.
 
 ## High-level objective 5: Integrate workflows without TudatPy
 
@@ -271,7 +281,9 @@ implementation; the table is not an exhaustive compatibility guarantee.
    including `xform-oem` and supported propagation or fitting paths.
    [x] Implemented for audited affected commands. `xform-oem` additionally
    accepts `--frame-method`, forwards it to batch conversion and writes
-   canonical public ITRF metadata for legacy ITRF inputs.
+   canonical public ITRF metadata for legacy ITRF targets. Offline subprocess
+   tests cover real Astropy and TudatPy conversions, method overrides and Ground
+   Track; the method is not recorded in OEM `REF_FRAME`.
 2. Remove unnecessary Tudat/SPICE dependencies from parsing, Kepler/DSST and
    other independent operations. [x] Verified for the audited offline Kepler
    and OEM conversion workflows.
@@ -342,12 +354,12 @@ implementation; the table is not an exhaustive compatibility guarantee.
 **Time-conversion and offline IERS policy wrap-up:** complete for the implemented
 toolkit scope. The Astropy plugin now pins IERS-A data, disables downloads,
 reports missing/out-of-coverage data and warns for predictions. The remaining
-IERS work is stale-package policy and broad independent accuracy/concurrency
-verification.
+IERS work is broader independent accuracy and cross-application concurrency
+verification; staleness is assessed by epoch coverage and data status.
 
 **Frame-conversion API wrap-up:** the public API and `xform-oem` method
-selection are implemented. Remaining refinement is mismatch and atomic-batch
-testing, canonical ITRF metadata verification, inverse/epoch accuracy coverage,
-and Tudat-free/Tudat-enabled workflow verification. The next implementation
-decision is whether to evaluate and add an approved SGP4 package, or proceed
-first with this frame verification and the remaining workflow/package matrix.
+selection are implemented. Mismatch, atomic-batch, metadata, inverse-reference
+and selected offline workflow checks pass locally; broader independent
+frame/IERS accuracy and platform verification remain open. The next
+implementation decision is whether to evaluate and add an approved SGP4
+package, or proceed first with the remaining frame and workflow/package matrix.

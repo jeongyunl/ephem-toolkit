@@ -50,9 +50,11 @@ def no_network(*args, **kwargs):
     raise AssertionError("network access attempted")
 socket.socket.connect = no_network
 
-from ephem_toolkit.core.backend import load_backend
+from ephem_toolkit.core.backend import BackendError, load_backend, use_backend
+from ephem_toolkit.core.ccsds.oem import CcsdsOem
 from ephem_toolkit.core.frame_utils import Frame, bind_frame_conversion
 from ephem_toolkit.core.time_utils import datetime_to_tt_s
+from ephem_toolkit.play_oem.ground_track import states_to_itrf_m_batch
 import ephem_toolkit.propagate_omm.propagation
 from ephem_toolkit.core.ccsds.omm import CcsdsOmm
 from ephem_toolkit.propagate_omm.__main__ import main as propagate_omm
@@ -79,9 +81,34 @@ transformed_path = directory / "transformed.oem"
 omm.to_file(omm_path)
 assert propagate_omm([str(omm_path), "-o", str(oem_path), "--duration", "1m",
                       "--step", "30"]) == 0
-xform_oem([str(oem_path), "-o", str(transformed_path), "--x-ref-frame", "ITRF"])
-assert "REF_FRAME" in transformed_path.read_text()
-assert "ITRF" in transformed_path.read_text()
+xform_oem([str(oem_path), "-o", str(transformed_path),
+           "--x-ref-frame", "ITRF1993", "--backend", "tudatpy",
+           "--frame-method", "astropy"])
+source = CcsdsOem.from_file(oem_path)
+transformed = CcsdsOem.from_file(transformed_path)
+assert transformed.meta.ref_frame == "ITRF"
+assert len(transformed.states) == len(source.states) > 1
+with use_backend("astropy"):
+    expected = bind_frame_conversion("J2000", "ITRF")
+    ground_track = states_to_itrf_m_batch(
+        np.array([state for _, state in source.states]), "J2000",
+        np.array([epoch for epoch, _ in source.states]),
+    )
+for i, ((epoch, state), (result_epoch, result)) in enumerate(
+        zip(source.states, transformed.states)):
+    assert epoch == result_epoch
+    expected_state = expected(epoch, state)
+    np.testing.assert_allclose(result, expected_state, rtol=0, atol=0.01)
+    np.testing.assert_allclose(ground_track[i], expected_state, rtol=0, atol=1e-8)
+
+try:
+    xform_oem([str(oem_path), "-o", str(transformed_path),
+               "--x-ref-frame", "ITRF", "--backend", "astropy",
+               "--frame-method", "tudatpy-iau2006"])
+except BackendError as error:
+    assert "requested 'tudatpy'" in str(error)
+else:
+    raise AssertionError("an unavailable explicit frame method must not fall back")
 """
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path), hide_tudat],
@@ -97,6 +124,81 @@ assert "ITRF" in transformed_path.read_text()
     )
     if result.returncode == 77:
         pytest.skip("TudatPy and Astropy share the same site-packages directory")
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("tudatpy") is None, reason="TudatPy is not installed"
+)
+@pytest.mark.parametrize("method", ["tudatpy-spice", "tudatpy-iau2006"])
+def test_tudat_frame_method_and_ground_track_offline(
+    tmp_path: Path, method: str
+) -> None:
+    code = """
+import socket
+import sys
+from pathlib import Path
+import numpy as np
+
+def no_network(*args, **kwargs):
+    raise AssertionError("network access attempted")
+socket.socket.connect = no_network
+
+from ephem_toolkit.core.backend import use_backend
+from ephem_toolkit.core.ccsds.oem import CcsdsOem
+from ephem_toolkit.core.frame_utils import bind_frame_conversion
+from ephem_toolkit.play_oem.ground_track import states_to_itrf_m_batch
+from ephem_toolkit.xform_oem.__main__ import main as xform_oem
+
+source_path, output_path, method = sys.argv[1:]
+source = CcsdsOem.from_file(source_path)
+xform_oem([source_path, "-o", output_path, "--x-ref-frame", "ITRF93",
+           "--backend", "astropy", "--frame-method", method])
+output = CcsdsOem.from_file(output_path)
+assert output.meta.ref_frame == "ITRF"
+assert len(output.states) == len(source.states) > 1
+convert = bind_frame_conversion("J2000", "ITRF", method)
+for (epoch, state), (result_epoch, result) in zip(source.states, output.states):
+    assert epoch == result_epoch
+    np.testing.assert_allclose(result, convert(epoch, state), rtol=0, atol=0.01)
+
+with use_backend("tudatpy"):
+    ground_track = states_to_itrf_m_batch(
+        np.array([state for _, state in source.states]), "J2000",
+        np.array([epoch for epoch, _ in source.states]),
+    )
+iau = bind_frame_conversion("J2000", "ITRF", "tudatpy-iau2006")
+for row, (epoch, state) in zip(ground_track, source.states):
+    np.testing.assert_allclose(row, iau(epoch, state), rtol=0, atol=1e-8)
+"""
+    source = tmp_path / "input.oem"
+    source.write_text(
+        "CCSDS_OEM_VERS = 2.0\n"
+        "CREATION_DATE = 2024-04-06T00:00:00\n"
+        "ORIGINATOR = TEST\n"
+        "META_START\n"
+        "OBJECT_NAME = TEST\n"
+        "OBJECT_ID = 2004-001A\n"
+        "CENTER_NAME = EARTH\n"
+        "REF_FRAME = J2000\n"
+        "TIME_SYSTEM = UTC\n"
+        "START_TIME = 2024-04-06T07:51:28\n"
+        "STOP_TIME = 2024-04-06T07:51:58\n"
+        "META_STOP\n"
+        "2024-04-06T07:51:28 7000 0 0 0 7.5 0\n"
+        "2024-04-06T07:51:58 6996 225 0 -0.24 7.49 0\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(source), str(tmp_path / "output.oem"), method],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "EPHEM_TOOLKIT_BACKEND": "tudatpy",
+            "XDG_CONFIG_HOME": str(tmp_path),
+        },
+    )
     assert result.returncode == 0, result.stderr
 
 

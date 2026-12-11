@@ -100,10 +100,10 @@ def teme_to_j2000(epoch_tt_s: float, teme_state: np.ndarray) -> np.ndarray:
     rotation_to_j2000: np.ndarray = cast(Any, element_conversion).teme_to_j2000(
         epoch_tt_s
     )
-    j2000_state[0:3] = teme_state[0:3] @ rotation_to_j2000
+    j2000_state[0:3] = rotation_to_j2000 @ teme_state[0:3]
     rotation_rate = _teme_rotation_rate(epoch_tt_s)
     j2000_state[3:6] = (
-        teme_state[3:6] @ rotation_to_j2000 + teme_state[0:3] @ rotation_rate
+        rotation_to_j2000 @ teme_state[3:6] + rotation_rate @ teme_state[0:3]
     )
     return j2000_state
 
@@ -133,10 +133,10 @@ def j2000_to_teme(epoch_tt_s: float, j2000_state: np.ndarray) -> np.ndarray:
     rotation_to_teme: np.ndarray = np.transpose(
         cast(Any, element_conversion).teme_to_j2000(epoch_tt_s)
     )
-    teme_state[0:3] = j2000_state[0:3] @ rotation_to_teme
+    teme_state[0:3] = rotation_to_teme @ j2000_state[0:3]
     teme_state[3:6] = (
-        j2000_state[3:6] @ rotation_to_teme
-        + j2000_state[0:3] @ _teme_rotation_rate(epoch_tt_s).T
+        rotation_to_teme @ j2000_state[3:6]
+        + _teme_rotation_rate(epoch_tt_s).T @ j2000_state[0:3]
     )
     return teme_state
 

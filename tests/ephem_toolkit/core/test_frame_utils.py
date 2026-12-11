@@ -41,8 +41,8 @@ def test_teme_to_j2000_rotates_position_and_velocity(
     result = frame_utils.teme_to_j2000(123.5, TEST_STATE)
     expected = np.concatenate(
         (
-            TEST_STATE[:3] @ TEST_ROTATION,
-            TEST_STATE[3:] @ TEST_ROTATION,
+            TEST_ROTATION @ TEST_STATE[:3],
+            TEST_ROTATION @ TEST_STATE[3:],
         )
     )
 
@@ -65,8 +65,8 @@ def test_j2000_to_teme_uses_transposed_rotation(
     rotation_to_teme = TEST_ROTATION.T
     expected = np.concatenate(
         (
-            TEST_STATE[:3] @ rotation_to_teme,
-            TEST_STATE[3:] @ rotation_to_teme,
+            rotation_to_teme @ TEST_STATE[:3],
+            rotation_to_teme @ TEST_STATE[3:],
         )
     )
 
@@ -589,7 +589,7 @@ def test_teme_state_transform_includes_rotation_rate_and_round_trips(
     converted = frame_utils.teme_to_j2000(epoch, TEST_STATE)
     rotation_rate = rotation(epoch + 0.5) - rotation(epoch - 0.5)
     np.testing.assert_allclose(
-        converted[3:], TEST_STATE[3:] @ rotation(epoch) + TEST_STATE[:3] @ rotation_rate
+        converted[3:], rotation(epoch) @ TEST_STATE[3:] + rotation_rate @ TEST_STATE[:3]
     )
     np.testing.assert_allclose(
         frame_utils.j2000_to_teme(epoch, converted), TEST_STATE, atol=1e-14

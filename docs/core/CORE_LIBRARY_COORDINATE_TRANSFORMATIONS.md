@@ -32,15 +32,21 @@ frames. Legacy `ITRF1993` and `ITRF93` frame labels normalize to `ITRF`.
 - `AUTO` (default): Selects the configured backend; TudatPy uses IAU 2006 and
   Astropy uses its ITRS transform.
 
+An explicit method selects its corresponding backend for that converter, even
+when the general backend setting differs. It does not change the surrounding
+backend context, and an unavailable method or failed conversion does not
+fall back to another method.
+
 Astropy supports `TEME`, the inertial aliases, and `ITRF`. It uses the locally
 installed IERS-A table and disables automatic downloads while a toolkit time or
 frame operation is active. Missing local IERS data is reported as a backend
 data error and should be resolved by installing or updating
 `astropy-iers-data`. Epochs before or beyond the table's coverage are rejected
-rather than approximated. Epochs supplied by IERS-A prediction columns trigger
-a warning; stale/outdated packaged data can therefore appear as either an
-out-of-coverage error or a prediction warning. Toolkit operations bind the
-IERS table once for the operation and restore Astropy's settings afterward.
+rather than approximated. Predicted UT1 or polar-motion values trigger a
+warning. Staleness is assessed against the requested epoch and data status,
+not the package's age: an older table can serve covered historical data, but
+its predictions warn and epochs outside its coverage fail. Toolkit operations
+bind the IERS table once for the operation and restore Astropy's settings afterward.
 Tudat's SPICE helpers and rotation models described below are internal to its
 backend module.
 
@@ -71,6 +77,13 @@ Convert a six-component Cartesian state from TEME to J2000 coordinates at a TT e
 Convert a six-component Cartesian state from J2000 to TEME coordinates at a TT epoch.
 
 These Tudat backend helpers include the time-dependent rotation derivative in the velocity transformation, estimated using a centered difference with a half-second step.
+
+The TEME/J2000 position and velocity conversions in both backends have been
+checked in both directions against the of-date example in
+[Vallado et al., AIAA 2006-6753, Appendix C](https://celestrak.org/publications/AIAA/2006-6753/).
+For this example the component tolerances are 2 m and 0.002 m/s, allowing for
+the different precession/nutation models and reference-frame realizations.
+This single independent example does not establish a general accuracy bound.
 
 ### SPICE Frame Conversion
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import io
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,7 +16,9 @@ import ephem_toolkit.core.cli as core_cli
 import ephem_toolkit.xform_oem.__main__ as xform_oem_entry
 import ephem_toolkit.xform_oem.operations as operations
 import ephem_toolkit.xform_oem.xform_oem_cli as xform_oem_cli
+from ephem_toolkit.core.backend import BackendError
 from ephem_toolkit.core.frame_utils import Frame, FrameConversionMethod
+from ephem_toolkit.core.time_utils import datetime_to_tt_s
 from ephem_toolkit.xform_oem import main
 
 TEST_DIR: Path = Path(__file__).parent
@@ -267,6 +270,30 @@ def test_convert_ref_frame_leaves_state_unchanged_when_conversion_fails(
         operations.convert_ref_frame(oem_data, "ITRF")
     np.testing.assert_array_equal(oem_data.states[0][1], original_state)
     np.testing.assert_array_equal(oem_data.states[1][1], original_state)
+
+
+def test_convert_ref_frame_is_atomic_when_later_epoch_lacks_iers_coverage() -> None:
+    original = np.array([7e6, 0, 0, 0, 7500, 0])
+    oem_data = SimpleNamespace(
+        meta=SimpleNamespace(ref_frame="J2000"),
+        states=[
+            (
+                datetime_to_tt_s(datetime(2004, 4, 6, tzinfo=timezone.utc)),
+                original.copy(),
+            ),
+            (
+                datetime_to_tt_s(datetime(1972, 6, 1, tzinfo=timezone.utc)),
+                original.copy(),
+            ),
+        ],
+    )
+    with pytest.raises(BackendError, match="do not cover"):
+        operations.convert_ref_frame(
+            oem_data, "ITRF", method=FrameConversionMethod.ASTROPY
+        )
+    assert oem_data.meta.ref_frame == "J2000"
+    for _, state in oem_data.states:
+        np.testing.assert_array_equal(state, original)
 
 
 @pytest.mark.parametrize("ref_frame", ["ITRF", "ITRF2020", "GCRF"])

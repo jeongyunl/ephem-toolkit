@@ -76,8 +76,8 @@ The `--x-ref-frame` option accepts the frame names exposed by
 
 Legacy `ITRF1993` and `ITRF93` input labels are normalized to `ITRF`. Converted
 OEM metadata uses the canonical target label `ITRF`; the selected frame method
-identifies which rotation model produced the states. TudatPy+SPICE uses SPICE's
-`ITRF93` frame internally.
+chooses the rotation model but is not recorded in `REF_FRAME`. TudatPy+SPICE
+uses SPICE's `ITRF93` frame internally; this is not equivalent to Astropy ITRS.
 
 `--frame-method` distinguishes the Earth-rotation methods:
 
@@ -91,7 +91,8 @@ Astropy uses local packaged IERS data without downloading updates, rejects
 epochs outside data coverage, and warns when using predicted Earth-orientation
 data. An explicit `--frame-method` takes precedence over `--backend` for frame
 conversion; `--backend` continues to select implementations for other
-operations.
+operations. A missing explicitly selected method or a conversion failure is
+reported rather than retried with another method.
 
 `J2000`, `EME2000`, `ICRF`, and `GCRF` are treated as equivalent inertial
 frames by the conversion helper. The `--x-ref-frame` option transforms state
