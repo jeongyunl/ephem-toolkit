@@ -8,8 +8,8 @@
 - [~] **Partial** - core implementation exists, but verification, integration or
   follow-up work remains.
 - [ ] **Open** - not implemented or not yet supported.
-- **Tudat-only** - no Astropy/jplephem implementation is planned unless an
-  optional alternative is separately approved and verified.
+- **Out of scope / Tudat-only** - no alternative implementation is planned
+  under this objective.
 
 ## Status summary
 
@@ -43,9 +43,9 @@
 - [~] The optional `sgp4` provider implements TLE inspection and SGP4/SDP4
   propagation using Astropy frames; broader accuracy, performance and
   cross-platform verification remain open.
-- [ ] Astropy/jplephem numerical propagation is not implemented.
-- [ ] Arbitrary SPICE frames and SPICE text/kernel loading parity remain
-  Tudat-only; the named Earth-rotation method uses ITRF93 internally.
+- **Out of scope / Tudat-only:** Alternative numerical propagation and
+  arbitrary SPICE frame or SPICE text/kernel loading parity. The named
+  TudatPy+SPICE Earth-rotation method uses ITRF93 internally.
 
 ## Main objective
 
@@ -80,9 +80,9 @@ Python APIs, and documenting unsupported capabilities.
   adding backend selection and clear unsupported-operation errors.
 - Backend computations run offline using packaged or user-provided local data.
   Existing explicitly network-based tools are outside this requirement.
-- The optional `sgp4` dependency was approved; evaluate any additional
-  numerical propagation libraries and obtain approval before adding them.
-  Do not silently substitute different models.
+- The optional `sgp4` dependency was approved. Alternative numerical
+  propagation and arbitrary SPICE frame or text/kernel loading parity are
+  out of scope; do not silently substitute different models.
 - Preserve Tudat capabilities and document what Astropy and jplephem alone
   cannot provide, including SPICE frame/kernels and numerical dynamics.
 
@@ -94,7 +94,7 @@ Python APIs, and documenting unsupported capabilities.
 | Frames | `core/frame_utils.py` provides TEME, inertial, and ITRF conversion through `FrameConversionMethod` and batch-bound `bind_frame_conversion`, with separate TudatPy+SPICE, TudatPy+IAU 2006, and Astropy implementations. | Astropy six-component TEME/GCRS/ITRS transforms; do not conflate ITRS with SPICE's internal ITRF93 realization. |
 | SPICE | `core/spice_utils.py` resolves and loads Tudat kernels. | jplephem reads SPK ephemerides; it does not replace arbitrary SPICE kernel or frame support. |
 | SGP4 | `core/propagator/sgp4.py` and `tle-info` use Tudat SGP4; multiple TLE and OMM workflows depend on it. | Evaluate an optional SGP4 library; otherwise report the operation unsupported. |
-| Numerical dynamics | `core/propagator/numerical.py` uses Tudat integrators, gravity, drag, SRP, and dependent variables. | Evaluate optional libraries by model; unsupported features remain Tudat-only. |
+| Numerical dynamics | `core/propagator/numerical.py` uses Tudat integrators, gravity, drag, SRP, and dependent variables. | Alternative numerical propagation is out of scope; existing functionality remains Tudat-only. |
 | Independent models | Kepler, Brouwer J2 and DSST implementations exist but some callers eagerly import SPICE/time dependencies. | Remove unnecessary import-time dependencies and verify independent workflows. |
 
 Complete the indirect caller, CLI and feature-option inventory before
@@ -136,9 +136,7 @@ implementation; the table is not an exhaustive compatibility guarantee.
   mutating the process-global SPICE kernel pool. It is not a replacement for
   arbitrary SPICE kernel loading, chained body states, or force models.
 - The approved [sgp4](https://pypi.org/project/sgp4/) extra provides an
-  alternative SGP4 provider. [SciPy solve_ivp](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)
-  supplies numerical ODE integration but not the required force models; its
-  full suitability has not been evaluated.
+  alternative SGP4 provider. Alternative numerical propagation is out of scope.
 - An offline subprocess test blocks TudatPy and network access while
   propagating a Kepler OMM and transforming its OEM with Astropy. A full test
   run reported 2,353 passed and six Play-OEM failures, all reproduced against
@@ -225,10 +223,9 @@ does not establish general equivalence across all epochs and orbit types.
    unverified, including ITRF93, arbitrary SPICE, SGP4, integrators, force
    models and dependent variables. [x] The capability matrix covers implemented
    and Tudat-only capabilities.
-4. Evaluate optional propagation implementations, licenses, platforms and
-   fidelity; obtain approval before adding dependencies. [~] The approved
-   optional SGP4 provider is integrated; numerical-propagation alternatives
-   remain unevaluated.
+4. Evaluate the optional SGP4 implementation, license, platforms and fidelity;
+   obtain approval before adding dependencies. [x] The approved optional SGP4
+   provider is integrated; further verification is tracked separately.
 5. Define scientifically justified quantitative tolerances and independently
    sourced reference vectors before implementing each equivalent operation.
    [~] The Vallado frame reference and separate accuracy tests pass; the
@@ -356,10 +353,9 @@ does not establish general equivalence across all epochs and orbit types.
    missing capability. [~] The optional provider, selection, focused reference
    vectors, leap-boundary/error tests and offline workflows are implemented;
    broader independent accuracy and platform validation remain open.
-4. Preserve Tudat numerical propagation and fitting; add only approved,
-   independently verified alternatives and reject unsupported model options.
-   [~] Tudat numerical workflows remain supported; Astropy alternatives are
-   intentionally unsupported and no extra implementation was approved.
+4. Preserve Tudat numerical propagation and fitting, and reject unsupported
+   model options. [x] Tudat numerical workflows remain supported; alternative
+   numerical propagation is out of scope.
 
 ## High-level objective 6: Package, document and verify
 
@@ -428,4 +424,5 @@ selection are implemented. Mismatch, atomic-batch, metadata, inverse-reference
 and selected offline workflow checks pass locally; broader independent
 frame/IERS accuracy and platform verification remain open. SGP4 now has an
 approved optional provider; broader accuracy, performance and package-matrix
-checks remain. Numerical-propagation alternatives remain a separate decision.
+checks remain. Alternative numerical propagation and arbitrary SPICE parity
+are out of scope.
