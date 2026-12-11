@@ -19,12 +19,18 @@ def main(argv=None) -> None:
     args = parse_arguments(parser, argv)
     if args.fit_model != "numerical":
         parser.error("tle-to-opm requires --fit-model numerical")
+    from ephem_toolkit.core.cli import backend_context
 
+    with backend_context(args.backend):
+        _run(args, argv)
+
+
+def _run(args, argv: list[str]) -> None:
+    import ephem_toolkit.core.tle as tle
     from ephem_toolkit.propagate_omm.propagation import (
         propagate_tle_sgp4,
         read_tle_input,
     )
-    import ephem_toolkit.core.tle as tle
 
     tle_data = read_tle_input(args.input_oem)
     start = tle.tle_epoch_to_datetime(tle_data.epoch_year, tle_data.epoch_day)

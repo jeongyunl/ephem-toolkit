@@ -1,9 +1,9 @@
 # TudatPy frame-conversion API notes
 
-The command-line frame-conversion entry point is `xform-oem`. It calls
-`core.frame_utils.convert_frame`, which normalizes equivalent inertial frame
-names and applies the appropriate TudatPy transformation for each supported
-source and target pair.
+The command-line frame-conversion entry point is `xform-oem`. It binds
+`core.frame_utils.bind_frame_conversion` once per source/target pair. When
+TudatPy is selected, the backend normalizes equivalent inertial frame names
+and applies the appropriate TudatPy transformation for each state.
 
 See [XFORM_OEM.md](../tools/XFORM_OEM.md) for complete command-line usage.
 
@@ -27,7 +27,7 @@ km and km/s.
 
 ## Earth rotation models
 
-`convert_frame()` uses the following TudatPy rotation models for Earth-fixed
+The TudatPy backend uses the following rotation models for Earth-fixed
 transformations:
 
 - `tudat_spice_rotation_model()`: a SPICE model between `J2000` and `ITRF93`
@@ -90,7 +90,7 @@ velocity for a time-dependent Earth-fixed frame.
 
 ### Dispatch and epoch handling
 
-`convert_frame()` normalizes `EME2000`, `ICRF`, and `GCRF` to its canonical
+The TudatPy backend normalizes `EME2000`, `ICRF`, and `GCRF` to its canonical
 `J2000` path. `TEME` is first converted to or from `J2000` using TudatPy's
 TEME helper, and conversions between `ITRF93` and `ITRF` pass through the
 canonical inertial path:
@@ -110,11 +110,10 @@ units.
 The conversion code loads the required SPICE kernels on first use and caches
 both the kernel-load state and each rotation model for the lifetime of the
 Python process. The cache is module-global, so separate calls to
-`convert_frame()` reuse the already-created model.
+the bound converter reuse the already-created model.
 
 ## Related API notes
 
 The lower-level helpers also expose TEME/J2000 conversion functions and TudatPy
 rotation-model operations such as inertial-to-body-fixed and body-fixed-to-
-inertial rotation. See `core/frame_utils.py` for the supported frame enum and
-conversion dispatch.
+inertial rotation. See `core/frame_utils.py` for the supported frame enum and bound conversion API.

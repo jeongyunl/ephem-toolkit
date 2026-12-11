@@ -333,8 +333,7 @@ def test_opm_physical_parameters_are_used_unless_cli_overrides(
 
     class FakeNumericalPropagator:
         def __init__(self, _config, _initial_state):
-            self.dependent_variable_dictionary = {}
-            self.dependent_variable_save_settings = []
+            self.dependent_variables = {}
 
         def propagate_to(self, _target_epoch_s, output):
             return [
@@ -342,7 +341,7 @@ def test_opm_physical_parameters_are_used_unless_cli_overrides(
                 (initial_state.epoch_s + 60.0, initial_state.state_m_m_s),
             ]
 
-    monkeypatch.setattr(propagation, "NumericalPropagator", FakeNumericalPropagator)
+    monkeypatch.setattr(propagation, "create_numerical_propagator", FakeNumericalPropagator)
     output_path = tmp_path / "propagated.oem"
     propagation.run_propagation(
         config,
@@ -444,8 +443,7 @@ def test_opm_preserves_header_and_omits_opm_only_blocks(
 
     class FakeNumericalPropagator:
         def __init__(self, _config, _initial_state):
-            self.dependent_variable_dictionary = {}
-            self.dependent_variable_save_settings = []
+            self.dependent_variables = {}
 
         def propagate_to(self, _target_epoch_s, output):
             return [
@@ -453,7 +451,7 @@ def test_opm_preserves_header_and_omits_opm_only_blocks(
                 (initial_state.epoch_s + 60.0, initial_state.state_m_m_s),
             ]
 
-    monkeypatch.setattr(propagation, "NumericalPropagator", FakeNumericalPropagator)
+    monkeypatch.setattr(propagation, "create_numerical_propagator", FakeNumericalPropagator)
     output_path = tmp_path / "propagated.oem"
     propagation.run_propagation(
         config, initial_state, target_epoch_s, str(output_path), None, False

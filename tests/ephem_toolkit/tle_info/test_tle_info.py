@@ -12,7 +12,10 @@ from types import ModuleType, SimpleNamespace
 import numpy as np
 import pytest
 
+import ephem_toolkit.core.propagator
 import ephem_toolkit.tle_info.__main__ as tle_info_entry
+import ephem_toolkit.core.backends.tudatpy.tle_info as tudat_tle_info
+from ephem_toolkit.core.backend import BackendError, use_backend
 from ephem_toolkit.tle_info.tle_info_cli import build_arg_parser, parse_arguments
 
 
@@ -40,14 +43,14 @@ def test_get_tle_epoch_converts_tdb_epoch_to_datetime(monkeypatch) -> None:
             return f"datetime:{epoch}"
 
     monkeypatch.setattr(
-        tle_info_entry,
+        tudat_tle_info,
         "spice",
         SimpleNamespace(get_approximate_utc_from_tdb=lambda epoch: f"utc:{epoch}"),
         raising=False,
     )
-    monkeypatch.setattr(tle_info_entry, "DateTime", FakeDateTime, raising=False)
+    monkeypatch.setattr(tudat_tle_info, "DateTime", FakeDateTime, raising=False)
 
-    epoch_datetime, epoch_tt_s = tle_info_entry.get_tle_epoch(
+    epoch_datetime, epoch_tt_s = tudat_tle_info.get_tle_epoch(
         SimpleNamespace(reference_epoch=1234.5)
     )
 
@@ -58,13 +61,13 @@ def test_get_tle_epoch_converts_tdb_epoch_to_datetime(monkeypatch) -> None:
 def test_load_spice_kernels_requests_required_kernels(monkeypatch) -> None:
     loaded_kernels = []
     monkeypatch.setattr(
-        tle_info_entry,
+        tudat_tle_info,
         "spice_utils",
         SimpleNamespace(load_kernel=loaded_kernels.append),
         raising=False,
     )
 
-    tle_info_entry._load_spice_kernels()
+    tudat_tle_info._load_spice_kernels()
 
     assert loaded_kernels == ["naif0012.tls", "pck00011.tpc"]
 
@@ -81,7 +84,12 @@ def test_main_reports_missing_tudatpy_dependency(monkeypatch) -> None:
 
     with warnings.catch_warnings():
         with pytest.raises(ImportError, match="tle-info requires tudatpy"):
-            tle_info_entry.main(["orbit.tle"])
+            tudat_tle_info.run(["orbit.tle"])
+
+
+def test_main_rejects_unsupported_explicit_backend() -> None:
+    with use_backend("astropy"), pytest.raises(BackendError, match="tle-info"):
+        tle_info_entry.main(["orbit.tle"])
 
 
 def test_main_prints_tle_summary_with_fake_tudatpy(
@@ -159,7 +167,7 @@ def test_main_prints_tle_summary_with_fake_tudatpy(
 
     tle_file = tmp_path / "sample.tle"
     tle_file.write_text("name\n1 line\n2 line\n", encoding="utf-8")
-    tle_info_entry.main([str(tle_file)])
+    tudat_tle_info.run([str(tle_file)])
 
     output = capsys.readouterr().out
     assert "NORAD catalog number: 12345" in output

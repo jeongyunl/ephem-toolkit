@@ -423,7 +423,7 @@ def test_numerical_factory_is_lazy_and_builds_initial_state(monkeypatch) -> None
 
     fake_module = types.SimpleNamespace(
         NumericalInitialState=InitialState,
-        NumericalPropagator=Propagator,
+        create_numerical_propagator=Propagator,
     )
     monkeypatch.setitem(
         sys.modules, "ephem_toolkit.core.propagator.numerical", fake_module
@@ -462,7 +462,7 @@ def test_numerical_factory_reuses_propagator_and_resets_state(monkeypatch) -> No
         sys.modules,
         "ephem_toolkit.core.propagator.numerical",
         types.SimpleNamespace(
-            NumericalInitialState=InitialState, NumericalPropagator=Propagator
+            NumericalInitialState=InitialState, create_numerical_propagator=Propagator
         ),
     )
     from ephem_toolkit.oem_to_opm.fit_numerical import make_numerical_propagator_factory

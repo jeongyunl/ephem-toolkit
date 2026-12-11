@@ -23,14 +23,20 @@ def main(argv=None) -> None:
 
     if args.fit_model != "numerical":
         parser.error("omm-to-opm requires --fit-model numerical")
+    from ephem_toolkit.core.cli import backend_context
 
+    with backend_context(args.backend):
+        _run(args, argv)
+
+
+def _run(args, argv: list[str]) -> None:
     import ephem_toolkit.core.time_utils as time_utils
     from ephem_toolkit.propagate_omm.propagation import (
         propagate_omm_dsst,
         propagate_omm_kepler,
         propagate_omm_sgp4,
+        read_omm_input,
     )
-    from ephem_toolkit.propagate_omm.propagation import read_omm_input
 
     omm_data = read_omm_input(args.input_oem)
     start = time_utils.iso8601_to_datetime(omm_data.epoch)

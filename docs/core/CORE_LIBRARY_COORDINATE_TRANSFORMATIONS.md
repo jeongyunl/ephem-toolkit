@@ -12,25 +12,28 @@ This document covers reference frame conversions and coordinate system transform
 
 ## ephem_toolkit.core.frame_utils - Reference Frame Conversions
 
-**Purpose**: Convert Cartesian states between TEME, J2000, SPICE, inertial, and Earth-fixed reference frames.
+**Purpose**: Bind a backend-specific converter for Cartesian states between supported inertial and Earth-fixed frames.
 
 ### Key Dependencies
 - `numpy`
-- `tudatpy.astro.element_conversion`
-- `tudatpy.interface.spice`
-- `ephem_toolkit.core.spice_utils`
+- TudatPy or Astropy, selected through `ephem_toolkit.core.backend`
 
 ### Supported Frames and Dispatch
 
-`Frame` includes `TEME`, `J2000`, `EME2000`, `ICRF`, `GCRF`, `ITRF1993`, and `ITRF`. The dispatcher treats `J2000`, `EME2000`, `ICRF`, and `GCRF` as equivalent inertial frames. `ITRF1993` uses the SPICE Earth-orientation model (`ITRF93`); `ITRF` uses the IAU 2006 GCRS-to-ITRS model.
+`Frame` includes `TEME`, `J2000`, `EME2000`, `ICRF`, `GCRF`, `ITRF1993`, and `ITRF`. The dispatcher treats `J2000`, `EME2000`, `ICRF`, and `GCRF` as equivalent inertial frames. `ITRF1993` requires TudatPy's SPICE `ITRF93` model. Astropy supports `TEME`, the inertial aliases and `ITRF`, but does not relabel ITRS as ITRF93.
 
 #### `Frame`
 Enumeration of the supported reference frames listed above.
 
-#### `convert_frame(base_frame: Frame, target_frame: Frame, epoch_tt_s: float, input_state_m: np.ndarray) -> np.ndarray | None`
-Convert a six-component Cartesian state between supported frames. Non-inertial conversions route through J2000. The state is `[x, y, z, vx, vy, vz]` in metres and metres per second. Unsupported frames raise `ValueError`.
+#### `bind_frame_conversion(base_frame: Frame, target_frame: Frame)`
+Bind a converter once, then call it with `(epoch_tt_s, state_m)`. Epochs are TT seconds since J2000; six-component states use metres and metres per second. Velocity includes the rotating-frame transport term. Unsupported conversions raise an error rather than returning an unchanged state.
 
-The frame APIs accept TT seconds since J2000. The value is passed to TudatPy's rotation-model methods, which evaluate rotations in ephemeris-time seconds. `spice_convert_frame` also accepts this epoch convention; frame names `ITRF` and `ITRF1993` are normalized to SPICE's `ITRF93`.
+Astropy uses bundled IERS data offline and rejects epochs outside its coverage. Predicted Earth-orientation data trigger a warning. Tudat's SPICE helpers and rotation models described below are internal to its backend module.
+
+Toolkit Astropy time and frame operations serialize their temporary changes to
+Astropy's process-global IERS configuration and restore it afterward. Other
+application threads that use or change Astropy's IERS configuration directly
+do not share this lock and must synchronize externally.
 
 ### TEME/J2000 Conversion
 
@@ -40,7 +43,7 @@ Convert a six-component Cartesian state from TEME to J2000 coordinates at a TT e
 #### `j2000_to_teme(epoch_tt_s: float, j2000_state: np.ndarray) -> np.ndarray`
 Convert a six-component Cartesian state from J2000 to TEME coordinates at a TT epoch.
 
-Both TEME/J2000 helpers include the time-dependent rotation derivative in the velocity transformation. They estimate the derivative using a centered difference with a half-second step. `convert_frame` uses these helpers for TEME paths.
+These Tudat backend helpers include the time-dependent rotation derivative in the velocity transformation, estimated using a centered difference with a half-second step.
 
 ### SPICE Frame Conversion
 

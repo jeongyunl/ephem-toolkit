@@ -11,6 +11,7 @@ Core utilities for time conversions, ISO 8601 formatting, duration parsing, and 
 - **ephem_toolkit.core.time_utils** - Time conversion, ISO 8601 parsing/formatting, CLI duration parsing
 - **ephem_toolkit.core.misc** - CCSDS parsing, RTN frame transformation, rotation matrix utilities, angle utilities
 - **ephem_toolkit.core.spice_utils** - SPICE kernel path management and loading
+- **ephem_toolkit.core.spk** - Offline local type-2 SPK segment reading with jplephem
 - **ephem_toolkit.core.consts** - Earth physical constants (gravitational parameter, radius, J2)
 
 ### 2. [Orbital Elements & Propagators](CORE_LIBRARY_ORBITAL_ELEMENTS.md)
@@ -63,7 +64,7 @@ OEM data slicing and interpolation utilities.
 - J2 secular mean-element: `BrouwerJ2Propagator(initial_state=KeplerianState(...), ...)`
 - DSST mean-element: `DSSTPropagator(initial_state=KeplerianState(...), ...)`; DSST and Brouwer mean elements are model-specific and not interchangeable
 - SGP4 (TLE): `Sgp4Propagator(initial_state=tle_obj)` (requires tudatpy)
-- Perturbed Cartesian: `NumericalPropagator(config, initial_state)` (requires tudatpy)
+- Perturbed Cartesian: `create_numerical_propagator(config, initial_state)` (requires tudatpy)
 - `propagate_to` and `propagate_by` use `OutputMode`; `FINAL` returns `(epoch_s, Cartesian_state)`, `TRAJECTORY` returns samples, and `NONE` advances without returning a state
 - See: [Orbital Elements & Propagators](CORE_LIBRARY_ORBITAL_ELEMENTS.md)
 

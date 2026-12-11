@@ -1,0 +1,293 @@
+# Astropy and jplephem Backend Implementation Plan
+
+**Status:** Implemented substantially; some verification and capability work remains open
+
+## Status key
+
+- [x] **Done** - implemented and verified by the documented focused checks.
+- [~] **Partial** - core implementation exists, but verification, integration or
+  follow-up work remains.
+- [ ] **Open** - not implemented or not yet supported.
+- **Tudat-only** - no Astropy/jplephem implementation is planned unless an
+  optional alternative is separately approved and verified.
+
+## Status summary
+
+- [x] Plugin-style backend selection, capability declarations, explicit
+  overrides and lazy provider loading are implemented.
+- [x] Separate TudatPy and Astropy time/frame modules are implemented and
+  batch-bound at composition boundaries.
+- [x] TudatPy numerical propagation and SGP4/TLE-inspection modules are
+  preserved behind backend-neutral plugin boundaries.
+- [x] Local direct-J2000 type-2 SPK reading through jplephem is implemented.
+- [~] Astropy TEME/GCRS/ITRS and time conversions are implemented and tested,
+  but broad independent-accuracy, IERS-policy and stale-data verification
+  remains incomplete.
+- [~] Tudat-free workflows, wheel/import checks and the CI matrix are in place;
+  the matrix has not run remotely and the remaining platform/Python matrix is
+  not fully verified.
+- [ ] Astropy/jplephem SGP4 is not implemented.
+- [ ] Astropy/jplephem numerical propagation is not implemented.
+- [ ] Arbitrary SPICE frames, SPICE text/kernel loading parity and ITRF1993
+  remain Tudat-only.
+
+## Main objective
+
+Support accurate ephemeris-toolkit workflows without TudatPy by adding an
+Astropy 6-and-newer / jplephem backend alongside TudatPy, improving related
+Python APIs, and documenting unsupported capabilities.
+
+## Scope and decisions
+
+- Keep the supported Python range. Prefer TudatPy automatically for each
+  capability when available; otherwise use a capable alternative.
+- Detect and lazily load backend plugins. Select once through a Python context
+  or CLI option, environment variable, toolkit-wide TOML configuration, then
+  automatic detection; do not pass backend arguments to individual operations.
+  Explicit selections do not fall back, and computation errors never trigger
+  retries with another backend.
+- Provide built-in TudatPy and Astropy plugins behind backend-neutral APIs;
+  third-party plugin discovery is not required. Isolate implementation types,
+  data initialization and optional imports inside their plugin boundaries.
+- Provide separate backend-specific implementations of affected modules (for
+  example time and frame modules). Resolve and bind them once at the execution
+  context or composition root; utility operations and per-state loops must not
+  repeatedly call `load_backend()`. Share backend-independent utilities.
+- Redesign affected Python APIs without external-compatibility shims, migrating
+  all repository callers. Preserve existing CLI interfaces and output contracts,
+  adding backend selection and clear unsupported-operation errors.
+- Backend computations run offline using packaged or user-provided local data.
+  Existing explicitly network-based tools are outside this requirement.
+- Evaluate additional SGP4 and numerical propagation libraries and obtain
+  approval before adding them. Do not silently substitute different models.
+- Preserve Tudat capabilities and document what Astropy and jplephem alone
+  cannot provide, including SPICE frame/kernels and numerical dynamics.
+
+## Baseline capability inventory
+
+| Area | Existing implementation | Alternative scope |
+| --- | --- | --- |
+| Time | `core/time_utils.py` eagerly imports Tudat for UTC/TDB; TT uses a local leap-second table. | Astropy time scales, explicit precision and leap-second semantics. |
+| Frames | `core/frame_utils.py` eagerly loads Tudat and kernels for TEME, inertial, ITRF and ITRF1993 conversions. | Astropy six-component TEME/GCRS/ITRS transforms; do not identify ITRS with SPICE ITRF93. |
+| SPICE | `core/spice_utils.py` resolves and loads Tudat kernels. | jplephem reads SPK ephemerides; it does not replace arbitrary SPICE kernel or frame support. |
+| SGP4 | `core/propagator/sgp4.py` and `tle-info` use Tudat SGP4; multiple TLE and OMM workflows depend on it. | Evaluate an optional SGP4 library; otherwise report the operation unsupported. |
+| Numerical dynamics | `core/propagator/numerical.py` uses Tudat integrators, gravity, drag, SRP, and dependent variables. | Evaluate optional libraries by model; unsupported features remain Tudat-only. |
+| Independent models | Kepler, Brouwer J2 and DSST implementations exist but some callers eagerly import SPICE/time dependencies. | Remove unnecessary import-time dependencies and verify independent workflows. |
+
+Complete the indirect caller, CLI and feature-option inventory before
+implementation; the table is not an exhaustive compatibility guarantee.
+
+## Current capability matrix
+
+| Capability | TudatPy | Astropy / jplephem |
+| --- | --- | --- |
+| UTC/POSIX and TDB conversion | Supported | Supported by Astropy; Python `datetime` cannot represent a leap-second label. |
+| TT and UTC conversion | Shared toolkit implementation | Shared toolkit implementation, including its documented leap-second policy. |
+| TEME, J2000-family aliases and ITRF state conversion | Supported | Supported with local IERS data; ITRF uses Astropy ITRS. |
+| ITRF1993 and arbitrary SPICE frames | ITRF1993 through the common API; arbitrary frames through the Tudat plugin with local kernels | Unsupported; ITRS is not relabeled as ITRF1993. |
+| Ground Track of inertial OEM states | Uses ITRF1993 | Unsupported without TudatPy because Ground Track currently requires ITRF1993. |
+| Local SPK planetary ephemeris | Available to Tudat through SPICE | The shared `LocalSpk` reader supports direct J2000 type-2 segments; chain resolution, aberration corrections and other types are unsupported. |
+| TLE inspection and SGP4 propagation/fitting | Supported | Unsupported: Astropy and jplephem do not supply SGP4. |
+| Perturbed numerical propagation/fitting | Supported with Tudat kernels and force models | Unsupported: Astropy and jplephem do not supply an integrator or Tudat's gravity, drag, SRP and dependent-variable models. |
+| Existing Kepler, Brouwer and DSST models | Shared toolkit implementations | Shared toolkit implementations; model-specific prerequisites still apply. |
+
+## Implementation status and open work
+
+- Separate time, frame, numerical and TLE-inspection implementation modules
+  and capability-aware selection exist. `xform-oem` binds a converter for a
+  batch, and numerical propagators bind their implementation at construction.
+  Numerical dependent-variable output uses backend-neutral named arrays.
+  CLI overrides are propagated through the affected fitting and propagation
+  commands.
+- Astropy supports the implemented TEME/GCRS/ITRS transformations with
+  installed IERS data; ITRF1993 and arbitrary SPICE transformations remain
+  Tudat-only. Toolkit operations serialize and restore temporary IERS settings,
+  but other Astropy users in the same process need external synchronization.
+  Data staleness and broader concurrency behavior require further review.
+- The backend-independent `LocalSpk` reader binds one explicit local file and
+  validates direct type-2 segment coverage and frame. It uses jplephem without
+  mutating the process-global SPICE kernel pool. It is not a replacement for
+  arbitrary SPICE kernel loading, chained body states, or force models.
+- Potential additions for later approval: the
+  [sgp4](https://pypi.org/project/sgp4/) package provides TLE/OMM SGP4
+  propagation in TEME; [SciPy solve_ivp](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)
+  supplies numerical ODE integration but not the required force models.
+  Their licenses, supported platforms, fidelity and integration have not
+  been evaluated sufficiently for adoption. Neither has been added.
+- An offline subprocess test blocks TudatPy and network access while
+  propagating a Kepler OMM and transforming its OEM with Astropy. A full test
+  run reported 2,353 passed and six Play-OEM failures, all reproduced against
+  an isolated committed baseline. The three separately selected accuracy
+  tests also passed. A built wheel was imported without TudatPy, and a
+  Tudat-free CI matrix covers Python 3.9, 3.11 and 3.13 on Linux, macOS and
+  Windows. The matrix has not yet run remotely.
+
+## High-level objective 1: Establish capability and accuracy contracts
+
+**Status:** [~] Partial
+
+### Detailed objectives
+
+1. Inventory Tudat imports, typed interfaces, kernel loading, transitive
+   consumers and existing CLI/model options. [x] Completed for the audited
+   implementation surfaces; indirect future additions require normal review.
+2. Record scientific and data contracts, including frame realizations, time
+   scales, units, output shapes, covariance and metadata. [~] Core contracts
+   are recorded and implemented; per-feature independent data audits remain.
+3. Classify API and CLI operations as equivalent, conditional, Tudat-only or
+   unverified, including ITRF93, arbitrary SPICE, SGP4, integrators, force
+   models and dependent variables. [x] The capability matrix covers implemented
+   and Tudat-only capabilities.
+4. Evaluate optional propagation implementations, licenses, platforms and
+   fidelity; obtain approval before adding dependencies. [ ] Not started beyond
+   identifying candidates; no extra dependency was approved or added.
+5. Define scientifically justified quantitative tolerances and independently
+   sourced reference vectors before implementing each equivalent operation.
+   [~] The Vallado frame reference and separate accuracy tests pass; the
+   broader operation-by-operation tolerance matrix remains open.
+
+## High-level objective 2: Redesign backend-related Python APIs and plugins
+
+**Status:** [~] Partial
+
+### Detailed objectives
+
+1. Design cohesive backend-neutral time, frame, ephemeris and propagation
+   boundaries and minimal typed module contracts; reuse existing abstractions
+   where appropriate. Organize TudatPy and Astropy implementations into
+   separate corresponding modules within their plugins. [x] Implemented.
+2. Make units, frame, epoch, data source, state shape and ownership explicit.
+   Avoid exposing Tudat or Astropy implementation objects unnecessarily.
+   [~] Numerical named-array output and state contracts are improved; the
+   remaining public surface should be reviewed operation by operation.
+3. Replace ambiguous failure sentinels with explicit errors; ensure failed
+   multi-state transformations do not leave partial changes. [x] Implemented
+   for the xform batch conversion contract.
+4. Remove or privatize backend-specific helper APIs where appropriate and
+   migrate repository callers, tests and docs without compatibility shims.
+   [x] Audited affected repository callers use the plugin boundaries.
+5. Preserve Tudat numerical functionality while improving dependent-variable
+   and configuration boundaries where needed. [x] Implemented for existing
+   Tudat numerical functionality.
+6. Document plugin registration, declared capabilities, context-level module
+   binding, lazy lifecycle, operation contracts and errors. Bind modules once
+   at composition time; do not require plugins to implement capabilities they
+   do not support. [x] Implemented and documented.
+
+## High-level objective 3: Implement backend discovery and selection
+
+**Status:** [x] Done
+
+### Detailed objectives
+
+1. Implement capability-aware lazy backend plugin discovery and loading,
+   preferring Tudat in automatic mode. Bind the selected implementation modules
+   once per context, without per-operation backend arguments or loader calls.
+2. Support Python execution context/CLI option > environment > toolkit TOML >
+   automatic detection. Use `ephem-toolkit.toml` in the XDG-style
+   configuration directory. Nested and concurrent Python contexts must remain
+   isolated and restore prior selections.
+3. Distinguish missing dependencies from broken installations, invalid
+   configuration, unavailable data and execution errors.
+4. Avoid import-time Tudat and kernel initialization in unrelated workflows;
+   load only a selected, available plugin that declares the capability.
+5. Reject unknown capabilities and plugin import failures explicitly; do not
+   retry with another plugin after an operation fails.
+
+## High-level objective 4: Implement equivalent time and frame operations
+
+**Status:** [~] Partial
+
+### Detailed objectives
+
+1. Implement accurate UTC/TDB conversions with precision-preserving Astropy time
+   representations and explicit TT/TDB epoch and timezone semantics.
+   [x] Implemented, including UTC/datetime leap-second handling.
+2. Evaluate the existing TT leap-second and pre-1972 policy; document and
+   independently validate any behavioral improvements. [~] Shared TT behavior
+   is preserved; a broader independent audit of pre-1972 policy remains open.
+3. Implement supported six-component TEME, geocentric inertial and ITRS
+   conversions, including velocity transport, and quantify frame differences.
+   [x] TEME/GCRS/ITRS implementation and Vallado 2006-6753 Appendix C reference
+   check pass; broader frame-data validation remains open.
+4. Keep Tudat ITRF93 and SPICE functionality; reject unsupported alternatives
+   instead of relabeling ITRS or approximating arbitrary SPICE transformations.
+   [x] Implemented and documented.
+5. Establish offline IERS, leap-second and SPK data provisioning, coverage,
+   staleness and errors without undocumented global configuration changes.
+   [~] Toolkit IERS locking, local SPK coverage and offline failures are
+   implemented; cross-application concurrency and stale-prediction policy need
+   further review.
+
+## High-level objective 5: Integrate workflows without TudatPy
+
+**Status:** [~] Partial
+
+### Detailed objectives
+
+1. Thread backend selection through affected API, CLI and composed workflows,
+   including `xform-oem` and supported propagation or fitting paths.
+   [x] Implemented for audited affected commands.
+2. Remove unnecessary Tudat/SPICE dependencies from parsing, Kepler/DSST and
+   other independent operations. [x] Verified for the audited offline Kepler
+   and OEM conversion workflows.
+3. If an SGP4 package is approved, verify its epoch, error, gravity, frame and
+   SI conventions before enabling TLE workflows; otherwise clearly report the
+   missing capability. [ ] Open; Astropy/jplephem SGP4 remains unsupported.
+4. Preserve Tudat numerical propagation and fitting; add only approved,
+   independently verified alternatives and reject unsupported model options.
+   [~] Tudat numerical workflows remain supported; Astropy alternatives are
+   intentionally unsupported and no extra implementation was approved.
+
+## High-level objective 6: Package, document and verify
+
+**Status:** [~] Partial
+
+### Detailed objectives
+
+1. Update package metadata and lockfile, testing Astropy 6 and newer compatible
+   releases across supported Python versions, without dropping existing extras.
+   [~] Astropy >=6 and jplephem >=2.17 are declared and a Tudat-free wheel import
+   passes; full resolver/Python-release verification remains open.
+2. Update the README, time/frame architecture, API and affected tool
+   documentation with backend choice, capability limits and offline data needs.
+   [x] Core user-facing documentation and this capability matrix are updated.
+3. Test plugin discovery, lazy imports, one-time module binding, availability
+   combinations, selection precedence, nested and concurrent contexts, forced
+   selections, broken dependencies, missing data and absence of silent fallback.
+   [~] Focused backend and offline tests exist and pass locally; nested,
+   concurrent and broken-dependency edge coverage may need expansion.
+4. Validate position, velocity and time against independent quantitative
+   references, including leap boundaries, inverse transforms and frame aliases.
+   [~] Selected independent frame and leap-boundary tests pass; broad matrix
+   coverage remains open.
+5. Run clean Tudat-free and Tudat-enabled API/CLI workflows, blocking network
+   access for backend computations; test composed commands and output metadata.
+   [~] Offline subprocess and local Dudat-free checks pass; full CLI/composed
+   matrix remains open.
+6. Run targeted tests, applicable accuracy tests and Ruff; add CI jobs where
+   supported and report any unavailable test environments.
+   [~] Focused tests, lint and wheel checks pass locally and CI configuration
+   is present; remote CI and cross-platform execution are unverified.
+
+## Acceptance criteria
+
+- Automatic plugin selection is capability-aware, context-level overrides obey
+  precedence, and unsupported operations fail without model substitution.
+- Supported operations meet documented independent numerical tolerances and
+  honor the redesigned API's units, epochs and frames.
+- Verified Tudat-free workflows run offline; backend-specific implementation
+  stays within separate plugin modules bound once per context, while Tudat
+  behavior and existing CLI contracts remain functional.
+- The capability matrix and documentation identify remaining limitations and
+  no unapproved propagation dependency has been added.
+
+## Execution order
+
+1. Inventory capabilities, API design and accuracy references.
+2. Evaluate propagation alternatives and seek approval for extra dependencies.
+3. Implement plugin discovery, context-level selection and redesigned
+   boundaries.
+4. Implement time, frame and offline data support.
+5. Integrate affected workflows and any approved alternatives.
+6. Update documentation and verify the backend and platform matrix.

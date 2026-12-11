@@ -15,12 +15,13 @@ def test_load_kernel_loads_each_kernel_path_once(
     tmp_path: Path,
 ) -> None:
     """Load a kernel once while allowing distinct kernel paths."""
+    spice = pytest.importorskip("tudatpy.interface.spice")
     kernel_path = tmp_path / "spice-kernels"
     load_kernel_mock = Mock()
 
     monkeypatch.setattr(spice_utils, "_loaded_kernels", set())
     monkeypatch.setattr(
-        spice_utils.spice,
+        spice,
         "load_kernel",
         load_kernel_mock,
     )
@@ -52,6 +53,7 @@ def test_get_spice_kernel_path_uses_valid_cache(
 def test_get_spice_kernel_path_resolves_and_caches_missing_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    pytest.importorskip("tudatpy")
     kernel_path = tmp_path / "resolved-kernels"
     kernel_path.mkdir()
     cache_file = tmp_path / "cache" / "spice_kernel_path"
@@ -65,6 +67,7 @@ def test_get_spice_kernel_path_resolves_and_caches_missing_path(
 def test_get_spice_kernel_path_tolerates_cache_io_errors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    pytest.importorskip("tudatpy")
     cache_directory = tmp_path / "cache-is-directory"
     cache_directory.mkdir()
     resolved_path = tmp_path / "resolved-kernels"
@@ -80,10 +83,11 @@ def test_get_spice_kernel_path_tolerates_cache_io_errors(
 def test_load_kernel_uses_resolved_default_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    spice = pytest.importorskip("tudatpy.interface.spice")
     load_kernel_mock = Mock()
     monkeypatch.setattr(spice_utils, "_loaded_kernels", set())
     monkeypatch.setattr(spice_utils, "get_spice_kernel_path", lambda: str(tmp_path))
-    monkeypatch.setattr(spice_utils.spice, "load_kernel", load_kernel_mock)
+    monkeypatch.setattr(spice, "load_kernel", load_kernel_mock)
 
     spice_utils.load_kernel("naif0012.tls")
 

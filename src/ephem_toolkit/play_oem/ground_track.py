@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 from dataclasses import dataclass
-from typing import Any
+from functools import lru_cache
+from typing import Any, Callable
 
 import numpy as np
 
@@ -94,27 +94,32 @@ def _ecef_to_wgs84_geodetic(ecef_m: np.ndarray) -> np.ndarray:
     )
 
 
-def _convert_inertial_state_to_itrf(
-    frame_name: str, epoch_tt_s: float, state_m: np.ndarray
-) -> np.ndarray:
-    """Load the frame-conversion stack only when an inertial OEM needs it."""
+def _bind_inertial_state_to_itrf(
+    frame_name: str,
+) -> Callable[[float, np.ndarray], np.ndarray]:
+    """Bind the frame converter only when an inertial OEM needs it."""
     from ephem_toolkit.core import frame_utils
 
     try:
         source_frame = frame_utils.Frame[frame_name]
         target_frame = frame_utils.Frame[EARTH_FIXED_FRAME_NAME]
-        converted = frame_utils.convert_frame(
-            source_frame, target_frame, epoch_tt_s, state_m
-        )
+        transform = frame_utils.bind_frame_conversion(source_frame, target_frame)
     except (KeyError, ValueError, RuntimeError) as error:
         raise GroundTrackPreparationError(
-            f"Cannot convert OEM frame {frame_name!r} to {EARTH_FIXED_FRAME_NAME}: {error}"
+            f"Cannot convert OEM frame {frame_name!r} to "
+            f"{EARTH_FIXED_FRAME_NAME}: {error}"
         ) from error
-    if converted is None:
-        raise GroundTrackPreparationError(
-            f"Conversion from OEM frame {frame_name!r} to {EARTH_FIXED_FRAME_NAME} is unavailable"
-        )
-    return np.asarray(converted, dtype=float)
+
+    def convert(epoch_tt_s: float, state_m: np.ndarray) -> np.ndarray:
+        try:
+            return np.asarray(transform(epoch_tt_s, state_m), dtype=float)
+        except (ValueError, RuntimeError) as error:
+            raise GroundTrackPreparationError(
+                f"Cannot convert OEM frame {frame_name!r} to "
+                f"{EARTH_FIXED_FRAME_NAME}: {error}"
+            ) from error
+
+    return convert
 
 
 def state_position_to_itrf_m(
@@ -154,6 +159,11 @@ def states_to_itrf_m_batch(
     if normalized_frame == EARTH_FIXED_FRAME_NAME:
         return states_m.copy()
 
+    if normalized_frame not in SUPPORTED_SOURCE_FRAMES:
+        raise GroundTrackPreparationError(
+            f"OEM frame {frame_name!r} is not supported for Ground Track"
+        )
+    transform = _bind_inertial_state_to_itrf(normalized_frame)
     converted = np.empty_like(states_m)
     for index, (epoch_tt_s_value, state_m) in enumerate(zip(epochs_tt_s, states_m)):
         converted[index] = _state_to_itrf_m_normalized(
@@ -161,6 +171,7 @@ def states_to_itrf_m_batch(
             normalized_frame,
             float(epoch_tt_s_value),
             source_frame_name=frame_name,
+            transform=transform,
         )
     return converted
 
@@ -171,6 +182,7 @@ def _state_to_itrf_m_normalized(
     epoch_tt_s: float,
     *,
     source_frame_name: str,
+    transform: Callable[[float, np.ndarray], np.ndarray] | None = None,
 ) -> np.ndarray:
     """Convert a complete state to the configured Earth-fixed frame at its epoch."""
     state_m = np.asarray(state_m, dtype=float)
@@ -182,7 +194,9 @@ def _state_to_itrf_m_normalized(
         raise GroundTrackPreparationError(
             f"OEM frame {source_frame_name!r} is not supported for Ground Track"
         )
-    converted = _convert_inertial_state_to_itrf(normalized_frame, epoch_tt_s, state_m)
+    if transform is None:
+        transform = _bind_inertial_state_to_itrf(normalized_frame)
+    converted = transform(epoch_tt_s, state_m)
     if converted.shape != (6,) or not np.isfinite(converted).all():
         raise GroundTrackPreparationError(
             f"Frame conversion returned an invalid state at TT epoch {epoch_tt_s:.3f}"

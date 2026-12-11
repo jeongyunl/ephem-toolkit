@@ -691,6 +691,7 @@ def test_main_dispatches_kepler_for_non_dsst_theory(monkeypatch, tmp_path, theor
 )
 def test_main_rejects_missing_input_data(monkeypatch, is_tle, reader_name, message):
     args = SimpleNamespace(
+        backend=None,
         is_tle=is_tle,
         input_file="input",
         duration_s=60.0,
@@ -709,6 +710,7 @@ def test_main_rejects_missing_input_data(monkeypatch, is_tle, reader_name, messa
 
 def test_main_rejects_nonpositive_step(monkeypatch):
     args = SimpleNamespace(
+        backend=None,
         is_tle=False,
         input_file="input",
         duration_s=60.0,

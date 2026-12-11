@@ -79,8 +79,9 @@ Convert a datetime object to a two-digit year and 1-based fractional day of year
 #### `tle_epoch_to_datetime(epoch_year: int, epoch_day: float) -> datetime`
 Convert a two-digit TLE year and fractional day to a UTC-aware `datetime`. Years 57-99 map to 1957-1999; 00-56 map to 2000-2056.
 
-#### `tle_epoch_to_tt_s(epoch_year: int, epoch_day: float) -> float` / `tle_epoch_to_tdb_s(epoch_year: int, epoch_day: float) -> float`
-Convert a TLE epoch to TT or TDB seconds since J2000.
+#### `tle_epoch_to_tt_s(epoch_year: int, epoch_day: float) -> float`
+Convert a TLE epoch to TT seconds since J2000. For TDB, pass the result of
+`tle_epoch_to_datetime` to a bound backend time module.
 
 #### `tle_epoch_to_iso8601(epoch_year: int, epoch_day: float) -> str`
 Convert TLE epoch (2-digit year + fractional day) to ISO 8601 datetime string.

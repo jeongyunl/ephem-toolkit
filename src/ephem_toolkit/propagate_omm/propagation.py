@@ -31,7 +31,6 @@ from ephem_toolkit.core.propagator import (
     OutputMode,
     Sgp4Propagator,
 )
-import ephem_toolkit.core.spice_utils as spice_utils
 import ephem_toolkit.core.time_utils as time_utils
 
 # CLI defaults
@@ -113,17 +112,6 @@ class _OmmPropagationHelpers:
             ref_frame=omm_data.covariance.ref_frame or omm_data.ref_frame or None,
         )
 
-    @staticmethod
-    def _load_spice_kernels() -> None:
-        """Load SPICE kernels required for time conversion."""
-        spice_kernel_files: list[str] = [
-            "naif0012.tls",
-            "pck00011.tpc",
-        ]
-        for kernel_file in spice_kernel_files:
-            spice_utils.load_kernel(kernel_file)
-
-
 def _write_oem_output(
     propagated_states: list[tuple[float, np.ndarray]],
     object_name: str,
@@ -194,9 +182,6 @@ def _write_oem_output(
 # ===================================================================
 # TLE propagation path (SGP4)
 # ===================================================================
-
-
-_OmmPropagationHelpers._load_spice_kernels()
 
 
 def propagate_tle_sgp4(

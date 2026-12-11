@@ -179,6 +179,32 @@ flowchart LR
 
 TudatPy-dependent workflows require TudatPy and its transitive dependencies through an external installation method.
 
+### Computation backends
+
+Time and frame implementations are selected from separate TudatPy and Astropy
+modules. Automatic selection prefers TudatPy when it supports the requested
+capability. Set `EPHEM_TOOLKIT_BACKEND=auto`, `tudatpy`, or `astropy`, or use
+the toolkit configuration file `ephem-toolkit/ephem-toolkit.toml` in
+`XDG_CONFIG_HOME` (default: `~/.config`):
+
+```toml
+[backend]
+default = "astropy"
+```
+
+For Python, use `ephem_toolkit.core.backend.use_backend` to select a backend
+within a context, then bind the needed module or frame converter once.
+`--backend` overrides these defaults for `xform-oem`, `tle-info`,
+`propagate-omm`, `propagate-tle`, `propagate-orbit`, and the OEM/OMM/TLE
+fitting commands.
+Astropy frame conversion uses locally installed IERS data; ITRF1993, SGP4,
+and Tudat numerical propagation are not implemented by Astropy and jplephem
+alone. `LocalSpk` reads direct type-2 J2000 SPK segments from a local file
+without changing the SPICE kernel pool; it does not resolve multi-segment
+chains or replace arbitrary SPICE kernels.
+See the [backend plan](docs/development/ASTROPY_JPLEPHEM_BACKEND_PLAN.md)
+for the remaining integration work and limitations.
+
 ### OEM Utilities
 
 - [`diff-oem`](docs/tools/DIFF_OEM.md) — compare corresponding states from two OEM files with optional rotation fitting and time-shift correction.

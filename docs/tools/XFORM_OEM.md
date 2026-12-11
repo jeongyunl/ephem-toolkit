@@ -44,6 +44,7 @@ The `--output` option is also required; use `-` to write to standard output.
 | Option | Description |
 |---|---|
 | `<input_oem>` | Required path to an input CCSDS OEM file; use `-` to read from stdin |
+| `--backend <auto\|tudatpy\|astropy>` | Select the frame backend for this invocation |
 | `--x-ref-frame <frame>` | Convert state vectors to the target frame using the OEM `REF_FRAME` as source |
 | `--x-ref-frame <base_frame,target_frame>` | Override the source frame and convert state vectors to the target frame |
 | `--x-aer <lat,lon,alt>` | Convert ECEF/ITRF positions to AER text using latitude/longitude in degrees and altitude in metres |
@@ -75,6 +76,12 @@ The `--x-ref-frame` option accepts the frame names exposed by
 
 `ITRF93` is the SPICE frame name used internally; it is not accepted as a
 `--x-ref-frame` value.
+
+The Astropy backend supports `TEME`, the inertial aliases, and `ITRF`; it
+does not implement `ITRF1993`. It uses local packaged IERS data without
+downloading updates, rejects epochs outside the data coverage, and warns when
+using predicted Earth-orientation data. Automatic selection prefers TudatPy
+when available.
 
 `J2000`, `EME2000`, `ICRF`, and `GCRF` are treated as equivalent inertial
 frames by the conversion helper. The `--x-ref-frame` option transforms state

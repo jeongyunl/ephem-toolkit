@@ -4,6 +4,9 @@
 .coverage
 .env
 .github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/backend.yml
 .pybuild/
 .venv/
 .vscode/

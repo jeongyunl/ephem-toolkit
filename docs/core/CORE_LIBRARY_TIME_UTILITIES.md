@@ -13,10 +13,11 @@ This document covers time utilities, common utilities, and physical constants in
 
 ## ephem_toolkit.core.time_utils - Time Utilities
 
-**Purpose**: Time conversion, ISO 8601 parsing/formatting, and CLI duration parsing. All time-related functionality is consolidated here; import as `import ephem_toolkit.core.time_utils as time_utils`.
+**Purpose**: Backend-independent TT conversion, ISO 8601 parsing/formatting,
+and CLI duration parsing. Backend-specific TDB conversion lives in separately
+loaded time modules.
 
 ### Key Dependencies
-- `tudatpy.astro.time_representation`
 - `datetime`, `re`
 
 ### Time Conversion Functions
@@ -37,13 +38,28 @@ Python `datetime` and POSIX timestamps cannot represent `23:59:60`, TT instants
 within a leap second map to the preceding UTC second.
 
 #### `datetime_to_tdb_s(dt: datetime) -> float`
-Convert a datetime object to TDB (Barycentric Dynamical Time) seconds since J2000. Naive datetimes are treated as UTC; timezone-aware values are converted to UTC first. TDB conversion functions remain available, while TT is the primary internal time scale.
+Convert a datetime object to TDB seconds since J2000. Naive datetimes are
+treated as UTC; aware values are converted to UTC.
 
 #### `posix_to_tdb_s(posix_s: float) -> float`
-Convert a POSIX timestamp (seconds since the Unix epoch) to TDB seconds since J2000. This is retained alongside the other TDB conversion functions.
+Convert a POSIX timestamp to TDB seconds since J2000.
 
 #### `tdb_s_to_datetime(tdb_s: float) -> datetime`
-Convert TDB seconds since J2000 to a UTC datetime object. Retained for compatibility; TT is the primary ephemeris time scale.
+Convert TDB seconds since J2000 to a UTC datetime object.
+
+Bind a backend time module once and reuse it:
+
+```python
+from ephem_toolkit.core.backend import load_backend, use_backend
+
+with use_backend("astropy"):
+    time_backend = load_backend("time")
+    tdb_seconds = time_backend.datetime_to_tdb_s(epoch_datetime)
+    restored = time_backend.tdb_s_to_datetime(tdb_seconds)
+```
+
+The Astropy implementation uses its packaged leap-second data without network
+access. Python `datetime` cannot represent a leap-second label.
 
 ### ISO 8601 Parsing and Formatting
 
@@ -175,6 +191,27 @@ Load a SPICE kernel from the specified or cached kernel directory. The resolved 
 **Parameters:**
 - `kernel_file`: Name of the kernel file to load (e.g., "naif0012.tls")
 - `kernel_path`: Optional path to kernel directory. If None, uses cached path from `get_spice_kernel_path()`
+
+---
+
+## ephem_toolkit.core.spk - Local SPK segments
+
+`LocalSpk` reads an explicitly supplied local file using jplephem. It is
+shared by all backend choices and does not change the SPICE kernel pool.
+
+```python
+from ephem_toolkit.core.spk import LocalSpk
+
+with LocalSpk("/path/to/de440.bsp") as kernel:
+    # Sun relative to the solar-system barycenter at J2000 TDB.
+    state_m_m_s = kernel.state(center=0, target=10, epoch_tdb_s=0.0)
+```
+
+Body identifiers are NAIF integer IDs. Results contain position in meters and
+velocity in meters per second. Only direct type-2 segments in J2000 are
+supported; the reader does not resolve segment chains or apply aberration
+corrections. Missing pairs, out-of-coverage epochs, other frames and unsupported
+segment types raise errors. It never downloads a file.
 
 ---
 

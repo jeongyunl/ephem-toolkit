@@ -14,7 +14,7 @@ def test_fixed_frame_batch_uses_array_copy_without_inertial_conversion(monkeypat
 
     monkeypatch.setattr(
         ground_track,
-        "_convert_inertial_state_to_itrf",
+        "_bind_inertial_state_to_itrf",
         forbidden,
     )
     states = np.column_stack(
@@ -63,7 +63,11 @@ def test_interpolates_converted_samples_and_reuses_them(monkeypatch, method, deg
         calls.append(t)
         return state + np.array([t * t, 0, 0, 2 * t, 0, 0])
 
-    monkeypatch.setattr(ground_track, "_convert_inertial_state_to_itrf", convert)
+    monkeypatch.setattr(
+        ground_track,
+        "_bind_inertial_state_to_itrf",
+        lambda frame: lambda t, state: convert(frame, t, state),
+    )
     converted = np.stack(
         [convert("J2000", t, row[1:7]) for t, row in zip(times, snapshot.raw)]
     )
@@ -99,15 +103,17 @@ def test_configured_target_is_used_for_fixed_input_and_inertial_states(monkeypat
 
     calls = []
 
-    def convert(source, target, epoch, state):
-        calls.append((source, target, epoch))
-        return state + 1
+    def bind(source, target):
+        def convert(epoch, state):
+            calls.append((source, target, epoch))
+            return state + 1
+        return convert
 
     monkeypatch.setattr(ground_track, "EARTH_FIXED_FRAME_NAME", "ITRF")
     monkeypatch.setattr(
         core,
         "frame_utils",
-        SimpleNamespace(Frame=Frame, convert_frame=convert),
+        SimpleNamespace(Frame=Frame, bind_frame_conversion=bind),
         raising=False,
     )
     state = np.array([7e6, 0, 0, 0, 7000, 0])

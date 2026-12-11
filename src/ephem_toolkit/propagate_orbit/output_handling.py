@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import sys
-from typing import Any
 
 import numpy as np
 
@@ -12,6 +11,7 @@ import ephem_toolkit.core.ccsds.oem as common_oem
 import ephem_toolkit.core.provenance as provenance
 import ephem_toolkit.core.time_utils as time_utils
 from ephem_toolkit.core.propagator.numerical import (
+    DependentVariableData,
     NumericalInitialState,
     NumericalPropagatorConfig,
 )
@@ -104,68 +104,15 @@ def write_state_history_oem(
             stream.close()
 
 
-def build_dependent_variable_csv_header_prefix(dep_var_setting: Any) -> str:
-    """Build the dependent-variable CSV header prefix for one setting.
-
-    Parameters
-    ----------
-    dep_var_setting : Any
-        Tudat dependent-variable save setting.
-
-    Returns
-    -------
-    str
-        Header prefix in the format
-        ``dep_var_type/acceleration_model_type/associated_body/secondary_body/component_index``.
-    """
-    dep_var_type_name = dep_var_setting.dependent_variable_type.name.removesuffix(
-        "_type"
-    )
-
-    acceleration_model_type = ""
-    if hasattr(dep_var_setting, "acceleration_model_type"):
-        acceleration_model_type = (
-            dep_var_setting.acceleration_model_type.name.removesuffix("_type")
-        )
-
-    associated_body = ""
-    if dep_var_setting.associated_body is not None and dep_var_setting.associated_body:
-        associated_body = dep_var_setting.associated_body
-
-    secondary_body = ""
-    if dep_var_setting.secondary_body is not None and dep_var_setting.secondary_body:
-        secondary_body = dep_var_setting.secondary_body
-
-    component_index = ""
-    if dep_var_setting.component_index >= 0:
-        component_index = str(dep_var_setting.component_index)
-
-    return (
-        f"{dep_var_type_name}/{acceleration_model_type}/"
-        f"{associated_body}/{secondary_body}/{component_index}"
-    )
-
-
 def write_dependent_variables_csv(
     dep_var_csv_path: str,
-    dep_var_dict: Any,
-    dependent_variables_to_save: list[Any],
+    dependent_variables: DependentVariableData,
 ) -> None:
-    """Write dependent variables to a CSV file.
-
-    Parameters
-    ----------
-    dep_var_csv_path : str
-        Path to the output CSV file.
-    dep_var_dict : Any
-        Tudat dependent variable dictionary.
-    dependent_variables_to_save : list[Any]
-        List of dependent variable settings.
-    """
+    """Write backend-neutral dependent-variable samples to a CSV file."""
     headers = ["epoch_tt_s"]
-    for dep_var_setting in dependent_variables_to_save:
-        header = build_dependent_variable_csv_header_prefix(dep_var_setting)
-        dep_var_array = dep_var_dict.asarray(dep_var_setting)
+    for series in dependent_variables.series:
+        header = series.header_prefix
+        dep_var_array = series.values
         if dep_var_array.ndim == 1 or (
             dep_var_array.ndim == 2 and dep_var_array.shape[1] == 1
         ):
@@ -175,14 +122,13 @@ def write_dependent_variables_csv(
             for col_idx in range(n_cols):
                 headers.append(f"{header}/{col_idx}")
 
-    time_history = dep_var_dict.time_history
     with open(dep_var_csv_path, "w", newline="", encoding="utf-8") as csv_file:
         writer = csv.writer(csv_file)
         writer.writerow(headers)
-        for row_idx, epoch_tt_s in enumerate(time_history):
+        for row_idx, epoch_tt_s in enumerate(dependent_variables.epochs_tt_s):
             row = [epoch_tt_s]
-            for dep_var_setting in dependent_variables_to_save:
-                dep_var_array = dep_var_dict.asarray(dep_var_setting)
+            for series in dependent_variables.series:
+                dep_var_array = series.values
                 if dep_var_array.ndim == 1 or (
                     dep_var_array.ndim == 2 and dep_var_array.shape[1] == 1
                 ):

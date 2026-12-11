@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from typing import Literal
 
 import ephem_toolkit.core.ccsds.oem as oem
 import ephem_toolkit.core.cli as cli
@@ -16,6 +17,8 @@ class XformOemArgs(argparse.Namespace):
     """Whether verbose diagnostics are enabled."""
     debug: bool
     """Whether low-level debug output is enabled."""
+    backend: Literal["auto", "tudatpy", "astropy"] | None
+    """Optional frame and time backend selection."""
     set_header: list[str]
     """Header override entries as KEY=VALUE strings."""
     set_meta: list[str]
@@ -139,6 +142,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     cli_parser.prog = "xform-oem"
+    cli_parser.add_argument(
+        "--backend",
+        choices=("auto", "tudatpy", "astropy"),
+        help="Select the computation backend (default: configuration or auto).",
+    )
     cli_parser.add_argument(
         "-v",
         "--verbose",

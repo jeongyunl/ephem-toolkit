@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import sys
 import warnings
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
@@ -83,6 +84,14 @@ def main(argv: list[str] | None = None) -> None:
     cli_parser = xform_oem_cli.build_arg_parser()
     cli_args: XformOemArgs = xform_oem_cli.parse_arguments(cli_parser, argv)
 
+    from ephem_toolkit.core.backend import use_backend
+
+    selection = use_backend(cli_args.backend) if cli_args.backend else nullcontext()
+    with selection:
+        _run(cli_args)
+
+
+def _run(cli_args: XformOemArgs) -> None:
     # Suppress warnings that tudatpy / urllib3 may emit on import.
     warnings.filterwarnings("ignore", category=SyntaxWarning)
     warnings.filterwarnings(
@@ -205,8 +214,6 @@ def main(argv: list[str] | None = None) -> None:
             target_frame,
             source_frame,
         )
-        if converted_ref_frame is None:
-            return
         oem_data.update_metadata(ref_frame=converted_ref_frame)
     if cli_args.metadata_overrides:
         oem_data.update_metadata(**dict(cli_args.metadata_overrides))

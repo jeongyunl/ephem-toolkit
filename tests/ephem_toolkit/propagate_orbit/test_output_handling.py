@@ -6,6 +6,10 @@ from types import SimpleNamespace
 import numpy as np
 
 from ephem_toolkit.core.ccsds.oem import CcsdsOem
+from ephem_toolkit.core.propagator.numerical import (
+    DependentVariableData,
+    DependentVariableSeries,
+)
 from ephem_toolkit.propagate_orbit.output_handling import (
     print_pre_propagation_summary,
     write_dependent_variables_csv,
@@ -55,31 +59,21 @@ def test_write_state_history_oem_records_propagation_configuration(tmp_path) -> 
 def test_write_dependent_variables_csv_formats_scalar_and_vector_columns(
     tmp_path,
 ) -> None:
-    scalar_setting = SimpleNamespace(
-        dependent_variable_type=SimpleNamespace(name="relative_speed_type"),
-        associated_body="ISS",
-        secondary_body="Earth",
-        component_index=-1,
-    )
-    vector_setting = SimpleNamespace(
-        dependent_variable_type=SimpleNamespace(name="relative_position_type"),
-        acceleration_model_type=SimpleNamespace(name="point_mass_gravity_type"),
-        associated_body="ISS",
-        secondary_body="Earth",
-        component_index=-1,
-    )
-
-    class FakeDependentVariables:
-        time_history = [0.0, 60.0]
-
-        def asarray(self, setting):
-            if setting is scalar_setting:
-                return np.array([7.5, 7.4])
-            return np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
-
     destination = tmp_path / "dep_vars.csv"
     write_dependent_variables_csv(
-        str(destination), FakeDependentVariables(), [scalar_setting, vector_setting]
+        str(destination),
+        DependentVariableData(
+            epochs_tt_s=np.array([0.0, 60.0]),
+            series=(
+                DependentVariableSeries(
+                    "relative_speed//ISS/Earth/", np.array([7.5, 7.4])
+                ),
+                DependentVariableSeries(
+                    "relative_position/point_mass_gravity/ISS/Earth/",
+                    np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]),
+                ),
+            ),
+        ),
     )
 
     with destination.open(newline="", encoding="utf-8") as file_handle:

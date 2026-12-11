@@ -9,6 +9,7 @@ import numpy as np
 from typing_extensions import override
 
 from .. import tle
+from ..backend import load_backend
 from .base import Propagator
 
 
@@ -34,6 +35,7 @@ class Sgp4Propagator(Propagator[tle.Tle]):
             Parsed TLE object. Epoch is read from TLE fields.
         """
         super().__init__()
+        self._sgp4_backend = load_backend("sgp4")
         self.set_initial_state(initial_state)
 
     @override
@@ -47,13 +49,9 @@ class Sgp4Propagator(Propagator[tle.Tle]):
         """
         super().set_initial_state(initial_state)
 
-        from tudatpy.dynamics import environment_setup  # deferred heavy import
-
         tle_line_1, tle_line_2 = tle.format_tle_strings(initial_state)
-        ephemeris_settings = environment_setup.ephemeris.sgp4(tle_line_1, tle_line_2)
-        self._ephemeris = environment_setup.create_body_ephemeris(
-            ephemeris_settings,
-            body_name=initial_state.object_name or "UNKNOWN",
+        self._ephemeris = self._sgp4_backend.create_ephemeris(
+            tle_line_1, tle_line_2, initial_state.object_name or "UNKNOWN"
         )
         self._tle = initial_state
         self._reference_epoch_s = tle.tle_epoch_to_tt_s(

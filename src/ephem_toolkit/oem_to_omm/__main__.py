@@ -102,7 +102,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     """
     cli_parser = build_arg_parser()
     cli_args: OemToOmmArgs = parse_arguments(cli_parser, argv)
+    from ephem_toolkit.core.cli import backend_context
 
+    with backend_context(cli_args.backend):
+        _run(cli_args)
+
+
+def _run(cli_args: OemToOmmArgs) -> None:
     # Suppress warnings that tudatpy / urllib3 may emit on import.
     warnings.filterwarnings("ignore", category=SyntaxWarning)
     warnings.filterwarnings("ignore", module=r"urllib3(\..*)?")

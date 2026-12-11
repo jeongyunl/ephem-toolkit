@@ -1934,7 +1934,11 @@ def test_earth_fixed_chunk_normalizes_frame_once(
         return result
 
     monkeypatch.setattr(ground_track, "normalize_frame_name", record_normalization)
-    monkeypatch.setattr(ground_track, "_convert_inertial_state_to_itrf", convert)
+    monkeypatch.setattr(
+        ground_track,
+        "_bind_inertial_state_to_itrf",
+        lambda frame: lambda epoch, state: convert(frame, epoch, state),
+    )
 
     query = store.earth_fixed_positions(store.snapshot(), (times[0], times[-1]), wait=True)
 

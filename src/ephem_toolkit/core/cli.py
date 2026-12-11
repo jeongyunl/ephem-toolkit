@@ -5,12 +5,29 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from importlib.metadata import PackageNotFoundError, version
 
+from .backend import BACKENDS, Backend, use_backend
 from .interpolator.interpolation_spec import (
     InterpolationSpec,
     InterpolationType,
 )
+
+
+def add_backend_argument(parser: argparse.ArgumentParser) -> None:
+    """Add an execution-scoped backend selector to a command."""
+    parser.add_argument(
+        "--backend",
+        choices=BACKENDS,
+        default=None,
+        help="Select the computation backend (default: configured or automatic).",
+    )
+
+
+def backend_context(selection: Backend | None) -> AbstractContextManager[None]:
+    """Apply a CLI selection without overriding configuration when omitted."""
+    return use_backend(selection) if selection is not None else nullcontext()
 
 
 def run_cli(

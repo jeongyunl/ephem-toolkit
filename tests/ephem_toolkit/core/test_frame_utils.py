@@ -7,7 +7,9 @@ from typing import cast
 import numpy as np
 import pytest
 
-import ephem_toolkit.core.frame_utils as frame_utils
+pytest.importorskip("tudatpy")
+
+import ephem_toolkit.core.backends.tudatpy.frame_utils as frame_utils
 
 TEST_ROTATION: np.ndarray = np.array(
     [

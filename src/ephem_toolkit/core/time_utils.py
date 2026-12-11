@@ -11,9 +11,8 @@ jumps), making it suitable for timestamp arithmetic.  TT and TDB differ
 by less than 2 ms, so TT values may be passed directly to APIs that
 expect TDB.
 
-TDB conversion functions (``posix_to_tdb_s``, ``datetime_to_tdb_s``,
-``tdb_s_to_datetime``) are retained for future use but are not used by
-the current codebase.
+Backend-specific TDB conversions are provided by the selected backend's
+time module.
 
 References:
     https://en.wikipedia.org/wiki/ISO_8601 (ISO 8601 date and time format)
@@ -27,26 +26,12 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
-from typing import Any
 
-try:
-    from tudatpy.astro import time_representation
-except ImportError as exc:
-    raise ImportError("time_utils requires tudatpy") from exc
-
-# TudatPy exposes these names from a compiled extension that Pylance cannot
-# resolve from its package stubs. Resolve them dynamically while retaining the
-# runtime API and keeping the external objects untyped here.
-TimeScales: Any = getattr(time_representation, "TimeScales")
+from .consts import SECONDS_PER_DAY
 
 # ===================================================================
 # Module-level state
 # ===================================================================
-
-_tudat_time_scale_converter: Any = getattr(
-    time_representation, "default_time_scale_converter"
-)()
-"""Tudat time scale converter for UTC ↔ TDB conversions."""
 
 _UTC_J2000_AS_DATETIME: datetime = datetime(2000, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 """UTC J2000 epoch (2000-01-01 12:00:00 UTC)"""
@@ -115,86 +100,6 @@ _ISO8601_PATTERN: re.Pattern[str] = re.compile(
 # ===================================================================
 # Time conversion
 # ===================================================================
-
-
-def posix_to_tdb_s(posix_s: float) -> float:
-    """Convert a POSIX timestamp to TDB (ephemeris time) seconds since J2000.
-
-    Parameters
-    ----------
-    posix_s : float
-        POSIX timestamp (seconds since the Unix epoch).
-
-    Returns
-    -------
-    float
-        TDB seconds since J2000 epoch (s).
-
-    References
-    ----------
-    https://en.wikipedia.org/wiki/Unix_time (POSIX timestamp definition)
-    https://en.wikipedia.org/wiki/Epoch_(astronomy)#Julian_years_and_J2000 (J2000 epoch)
-    """
-    utc_j2000_s: float = posix_s - _UTC_J2000_AS_POSIX_TIMESTAMP
-    return _tudat_time_scale_converter.convert_time(
-        input_value=utc_j2000_s,
-        input_scale=TimeScales.utc_scale,
-        output_scale=TimeScales.tdb_scale,
-    )
-
-
-def datetime_to_tdb_s(dt: datetime) -> float:
-    """Convert a datetime object to TDB (ephemeris time) seconds since J2000.
-
-    Parameters
-    ----------
-    dt : datetime
-        Datetime object to convert. If timezone-naive, assumes UTC.
-
-    Returns
-    -------
-    float
-        TDB seconds since J2000 epoch (s).
-
-    References
-    ----------
-    https://en.wikipedia.org/wiki/Epoch_(astronomy)#Julian_years_and_J2000 (J2000 epoch)
-    """
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    else:
-        dt = dt.astimezone(timezone.utc)
-    utc_j2000_s: float = (dt - _UTC_J2000_AS_DATETIME).total_seconds()
-    return _tudat_time_scale_converter.convert_time(
-        input_value=utc_j2000_s,
-        input_scale=TimeScales.utc_scale,
-        output_scale=TimeScales.tdb_scale,
-    )
-
-
-def tdb_s_to_datetime(tdb_s: float) -> datetime:
-    """Convert TDB (ephemeris time) seconds since J2000 to a UTC datetime object.
-
-    Parameters
-    ----------
-    tdb_s : float
-        TDB seconds since J2000 epoch (s).
-
-    Returns
-    -------
-    datetime
-        UTC datetime object.
-
-    References
-    ----------
-    https://en.wikipedia.org/wiki/Epoch_(astronomy)#Julian_years_and_J2000 (J2000 epoch)
-    """
-    utc_j2000_s: float = _tudat_time_scale_converter.convert_time(
-        input_value=tdb_s,
-        input_scale=TimeScales.tdb_scale,
-        output_scale=TimeScales.utc_scale,
-    )
-    return _UTC_J2000_AS_DATETIME + timedelta(seconds=utc_j2000_s)
 
 
 def posix_to_tt_s(posix_s: float) -> float:
@@ -433,9 +338,6 @@ SECONDS_PER_MINUTE: float = 60.0
 
 SECONDS_PER_HOUR: float = 3600.0
 """Seconds in one hour."""
-
-SECONDS_PER_DAY: float = 86400.0
-"""Seconds in one day."""
 
 _UNIT_TO_SECONDS: dict[str, float] = {
     "s": 1.0,

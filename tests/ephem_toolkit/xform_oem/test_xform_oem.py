@@ -203,8 +203,8 @@ def test_convert_ref_frame_mutates_states_and_returns_canonical_target(
     converted_state = original_state + 10.0
     monkeypatch.setattr(
         operations.frame_utils,
-        "convert_frame",
-        lambda **_kwargs: converted_state,
+        "bind_frame_conversion",
+        lambda *_args: lambda _epoch, _state: converted_state,
     )
 
     result = operations.convert_ref_frame(oem_data, "itrf")
@@ -214,18 +214,26 @@ def test_convert_ref_frame_mutates_states_and_returns_canonical_target(
 
 
 def test_convert_ref_frame_leaves_state_unchanged_when_conversion_fails(
-    monkeypatch: pytest.MonkeyPatch, capsys
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original_state = np.arange(6, dtype=float)
     oem_data = SimpleNamespace(
         meta=SimpleNamespace(ref_frame="GCRF"),
-        states=[(123.0, original_state.copy())],
+        states=[(123.0, original_state.copy()), (124.0, original_state.copy())],
     )
-    monkeypatch.setattr(operations.frame_utils, "convert_frame", lambda **_kwargs: None)
+    def convert(epoch, state):
+        if epoch == 124.0:
+            raise ValueError("unavailable")
+        return original_state + 1
 
-    assert operations.convert_ref_frame(oem_data, "ITRF") is None
+    monkeypatch.setattr(
+        operations.frame_utils, "bind_frame_conversion", lambda *_args: convert
+    )
+
+    with pytest.raises(ValueError, match="unavailable"):
+        operations.convert_ref_frame(oem_data, "ITRF")
     np.testing.assert_array_equal(oem_data.states[0][1], original_state)
-    assert "Leaving state unchanged" in capsys.readouterr().err
+    np.testing.assert_array_equal(oem_data.states[1][1], original_state)
 
 
 @pytest.mark.parametrize("ref_frame", ["ITRF", "ITRF2020", "GCRF"])

@@ -103,7 +103,7 @@ def convert_ref_frame(
     oem_data: oem.CcsdsOem,
     target_ref_frame_name: str,
     source_ref_frame_override: str | None = None,
-) -> str | None:
+) -> str:
     """Convert OEM state vectors to a new reference frame.
 
     Parameters
@@ -118,9 +118,8 @@ def convert_ref_frame(
 
     Returns
     -------
-    str | None
-        Canonical target frame name on success, or ``None`` if a state could
-        not be converted.
+    str
+        Canonical target frame name on success.
     """
 
     # Use override if provided, otherwise use the OEM file's reference frame
@@ -135,28 +134,15 @@ def convert_ref_frame(
         target_ref_frame_name.upper()
     )
 
-    for state in oem_data.states:
-        epoch_tt_s, state_vector_m = state
-        # Convert state vector to new reference frame
-        converted_state_vector_m: np.ndarray | None = frame_utils.convert_frame(
-            base_frame=original_reference_frame,
-            target_frame=target_reference_frame,
-            epoch_tt_s=epoch_tt_s,
-            input_state_m=state_vector_m,
-        )
-
-        if converted_state_vector_m is None:
-            print(
-                f"Error: Could not convert state at timestamp {epoch_tt_s} "
-                f"from {original_reference_frame.value} to "
-                f"{target_reference_frame.value}. "
-                "Leaving state unchanged.",
-                file=sys.stderr,
-            )
-            return None
-
-        # Update the state in the OEM data
-        state[1][:] = converted_state_vector_m
+    convert = frame_utils.bind_frame_conversion(
+        original_reference_frame, target_reference_frame
+    )
+    converted_states = [
+        convert(epoch_tt_s, state_vector_m)
+        for epoch_tt_s, state_vector_m in oem_data.states
+    ]
+    for state, converted_state in zip(oem_data.states, converted_states):
+        state[1][:] = converted_state
 
     return target_reference_frame.value
 
