@@ -8,7 +8,7 @@
 .github/workflows/*
 !.github/workflows/backend.yml
 .pybuild/
-.venv/
+.venv*/
 .vscode/
 *.csv
 *.egg-info/

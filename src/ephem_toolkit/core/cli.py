@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from importlib.metadata import PackageNotFoundError, version
 
@@ -13,6 +13,7 @@ from .interpolator.interpolation_spec import (
     InterpolationSpec,
     InterpolationType,
 )
+from .optional_dependencies import optional_dependency_error
 
 
 def add_backend_argument(parser: argparse.ArgumentParser) -> None:
@@ -33,6 +34,8 @@ def backend_context(selection: Backend | None) -> AbstractContextManager[None]:
 def run_cli(
     main_func: Callable[[Sequence[str] | None], int | None],
     argv: Sequence[str] | None = None,
+    *,
+    optional_dependency_extras: Mapping[str, str] | None = None,
 ) -> int:
     """Run a command entry point and report unexpected errors cleanly.
 
@@ -42,6 +45,8 @@ def run_cli(
         Command entry point to run.
     argv : Sequence[str] | None, optional
         Arguments passed to the command entry point.
+    optional_dependency_extras : Mapping[str, str] | None, optional
+        Command-specific extras to suggest for missing top-level modules.
 
     Returns
     -------
@@ -53,6 +58,10 @@ def run_cli(
     except KeyboardInterrupt:
         print("Interrupted by user (Ctrl-C)", file=sys.stderr)
         return 130
+    except ModuleNotFoundError as exc:
+        message = optional_dependency_error(exc, optional_dependency_extras)
+        print(f"Error: {message if message is not None else exc}", file=sys.stderr)
+        return 1
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

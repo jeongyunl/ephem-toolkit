@@ -342,6 +342,10 @@ pyproject.toml              Project configuration and dependencies
   pip install ".[playback]"
   pip install ".[playback,vtk]"
   ```
+  For an existing installation, use `pip install "ephem-toolkit[playback]"` in the same environment as `play-oem`.
+- The command-line error handler reports missing top-level optional modules with
+  the relevant extra to install. Missing internal submodules and unrelated
+  import errors retain their original diagnostics.
 - Numerical propagation and some orbit-fitting workflows require [TudatPy](https://docs.tudat.space/en/latest/), which is not installed as a package dependency and must be installed separately using the TudatPy installation instructions.
 
 To install the package without the plotting extra:

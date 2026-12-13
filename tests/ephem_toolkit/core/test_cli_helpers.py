@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -114,3 +117,100 @@ def test_run_cli_maps_keyboard_interrupt_to_shell_status(
 
     assert result == 130
     assert "Interrupted by user" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("module", "argument"),
+    [
+        ("plot_oem", "orbit.oem"),
+        ("plot_oem_diff", "orbit.oem"),
+        ("plot_dep_vars", "variables.csv"),
+        ("plot_oem", "--help"),
+        ("plot_oem_diff", "--help"),
+        ("plot_dep_vars", "--help"),
+    ],
+)
+def test_plotting_commands_report_missing_matplotlib(
+    module: str, argument: str
+) -> None:
+    root = Path(__file__).resolve().parents[3]
+    script = """
+import importlib
+import importlib.abc
+import sys
+
+sys.path.insert(0, sys.argv[1])
+class BlockMatplotlib(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "matplotlib":
+            raise ModuleNotFoundError("No module named 'matplotlib'", name=fullname)
+        return None
+
+sys.meta_path.insert(0, BlockMatplotlib())
+module = importlib.import_module("ephem_toolkit." + sys.argv[2])
+raise SystemExit(module.cli([sys.argv[3]]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(root / "src"), module, argument],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=root,
+    )
+
+    if argument == "--help":
+        assert result.returncode == 0
+        assert "usage:" in result.stdout
+    else:
+        assert result.returncode == 1
+        assert "Matplotlib" in result.stderr
+        assert 'pip install "ephem-toolkit[plotting]"' in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("module", "distribution", "extra"),
+    [
+        ("matplotlib", "Matplotlib", "plotting"),
+        ("wx", "wxPython", "playback"),
+        ("pyproj", "pyproj", "playback"),
+        ("sgp4", "sgp4", "sgp4"),
+        ("vtk", "VTK", "vtk"),
+        ("vtkmodules", "VTK", "vtk"),
+    ],
+)
+def test_run_cli_reports_missing_optional_dependencies(
+    capsys: pytest.CaptureFixture[str], module: str, distribution: str, extra: str
+) -> None:
+    def missing_import(_argv: object) -> None:
+        raise ModuleNotFoundError(f"No module named {module!r}", name=module)
+
+    assert run_cli(missing_import) == 1
+    error = capsys.readouterr().err
+    assert f"No module named {module!r}" in error
+    assert f"Install {distribution}" in error
+    assert f'pip install "ephem-toolkit[{extra}]"' in error
+
+
+@pytest.mark.parametrize(
+    "module", ["broken_dependency", "wx.internal", "matplotlib.foo", "vtkmodules.foo"]
+)
+def test_run_cli_does_not_misidentify_broken_installations(
+    capsys: pytest.CaptureFixture[str], module: str
+) -> None:
+    def broken_import(_argv: object) -> None:
+        raise ModuleNotFoundError(
+            f"No module named {module!r}", name=module
+        )
+
+    assert run_cli(broken_import) == 1
+    error = capsys.readouterr().err
+    assert f"No module named {module!r}" in error
+    assert "pip install" not in error
+
+
+def test_plot_oem_diff_preserves_plotting_exports() -> None:
+    from ephem_toolkit.plot_oem_diff import plot_orbits
+    from ephem_toolkit.plot_oem_diff.plotting import plot_orbits as implementation
+
+    assert plot_orbits is implementation

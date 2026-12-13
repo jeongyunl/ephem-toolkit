@@ -43,8 +43,19 @@ OEM data slicing and interpolation utilities.
 - **ephem_toolkit.core.slice_oem** - OEM state selection with time-based and index-based slicing
 - **ephem_toolkit.core.interpolator** - Hermite, Chebyshev, and Lagrange polynomial interpolation for time-series data
 - **ephem_toolkit.core.cli** - Common CLI utilities for parsing interpolation specifications
+- **ephem_toolkit.core.optional_dependencies** - Optional-module install guidance
 
 ---
+
+## Optional dependency errors
+
+CLI entry points should use `core.cli.run_cli`, which reports missing registered
+top-level modules using `core.optional_dependencies`. Register a module and
+its default extra there; use `optional_dependency_extras` when a command needs
+a different extra (for example, `play-oem` needs `playback` for Matplotlib).
+Do not treat missing submodules or unrelated imports as a missing package.
+Backend capability selection retains its explicit availability and no-fallback
+rules, using the same extra-install command format.
 
 ## Quick Reference: Key Use Cases
 
