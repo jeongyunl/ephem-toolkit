@@ -134,7 +134,8 @@ propagate-tle --help
 
 The TudatPy provider loads `naif0012.tls` and `pck00011.tpc` through TudatPy
 data paths. The optional provider uses WGS-72 and offline Astropy IERS data for
-TEME-to-J2000 conversion; uncovered epochs fail and predictions warn. It
+TEME-to-J2000 conversion; uncovered epochs fail and predictions are used without
+warning and may be less accurate than observed values. It
 rejects instants within a UTC leap second and does not support Alpha-5 TLE
 catalog numbers through the toolkit parser.
 

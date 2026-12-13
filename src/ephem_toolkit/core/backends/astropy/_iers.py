@@ -1,6 +1,5 @@
 """Serialize toolkit operations that temporarily alter Astropy IERS state."""
 
-import warnings
 from contextlib import contextmanager
 from threading import RLock
 from typing import Iterator
@@ -29,7 +28,7 @@ def offline_iers() -> Iterator[iers.IERS]:
 
 
 def validate_earth_orientation_epoch(epoch: Time, table: iers.IERS) -> None:
-    """Reject unsupported IERS coverage and warn for predicted data."""
+    """Reject epochs outside the available Earth-orientation data."""
     try:
         _, ut1_status = table.ut1_utc(epoch, return_status=True)
         _, _, polar_motion_status = table.pm_xy(epoch, return_status=True)
@@ -46,11 +45,4 @@ def validate_earth_orientation_epoch(epoch: Time, table: iers.IERS) -> None:
         raise BackendError(
             f"Astropy Earth-orientation data do not cover epoch {epoch.isot}; "
             "update the local astropy-iers-data package"
-        )
-    if any(status == iers.FROM_IERS_A_PREDICTION for status in statuses):
-        warnings.warn(
-            f"Astropy frame/time conversion uses predicted Earth-orientation data "
-            f"for epoch {epoch.isot}",
-            UserWarning,
-            stacklevel=3,
         )

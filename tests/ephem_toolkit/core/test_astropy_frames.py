@@ -1,6 +1,7 @@
 """Independent reference checks for the Astropy frame plugin."""
 
 import importlib.util
+import warnings
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from threading import Event, Thread
@@ -58,9 +59,9 @@ def test_offline_iers_reports_missing_local_data(
 
 
 @pytest.mark.parametrize(
-    ("ut1_predicted", "polar_predicted"), [(True, False), (False, True)]
+    ("ut1_predicted", "polar_predicted"), [(True, False), (False, True), (True, True)]
 )
-def test_offline_iers_warns_for_predicted_earth_orientation(
+def test_offline_iers_accepts_predicted_earth_orientation_without_warning(
     ut1_predicted: bool, polar_predicted: bool
 ) -> None:
     from astropy.time import Time
@@ -83,7 +84,8 @@ def test_offline_iers_warns_for_predicted_earth_orientation(
             )
             return None, None, status
 
-    with pytest.warns(UserWarning, match="predicted Earth-orientation"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
         validate_earth_orientation_epoch(
             Time("2026-01-01", scale="tt"),
             PredictedTable(),

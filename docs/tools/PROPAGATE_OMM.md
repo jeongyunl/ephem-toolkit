@@ -192,8 +192,9 @@ propagate-omm --help
 - Python standard library.
 - Local OEM, OMM, TLE, and time utility modules.
 - The TudatPy provider requires local SPICE kernels; the optional provider
-  requires local IERS coverage, warns for predictions and rejects instants
-  during UTC leap seconds. OMM inputs are converted to TLE before propagation.
+  requires local IERS coverage and rejects instants during UTC leap seconds.
+  Predicted Earth-orientation data are used without warning and may be less
+  accurate than observed values. OMM inputs are converted to TLE first.
 
 ## Related Tools
 

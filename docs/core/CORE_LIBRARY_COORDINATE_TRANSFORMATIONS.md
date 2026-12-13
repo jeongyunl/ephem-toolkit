@@ -42,11 +42,11 @@ installed IERS-A table and disables automatic downloads while a toolkit time or
 frame operation is active. Missing local IERS data is reported as a backend
 data error and should be resolved by installing or updating
 `astropy-iers-data`. Epochs before or beyond the table's coverage are rejected
-rather than approximated. Predicted UT1 or polar-motion values trigger a
-warning. Staleness is assessed against the requested epoch and data status,
-not the package's age: an older table can serve covered historical data, but
-its predictions warn and epochs outside its coverage fail. Toolkit operations
-bind the IERS table once for the operation and restore Astropy's settings afterward.
+rather than approximated. Predicted UT1 or polar-motion values are used without
+a warning and can be less accurate than observed values. An older table can
+serve covered historical data but may contain outdated predictions; epochs
+outside its coverage fail. Toolkit operations bind the IERS table once for the
+operation and restore Astropy's settings afterward.
 Tudat's SPICE helpers and rotation models described below are internal to its
 backend module.
 

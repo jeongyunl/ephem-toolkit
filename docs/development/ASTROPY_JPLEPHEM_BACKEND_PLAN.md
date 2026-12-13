@@ -34,7 +34,7 @@
 - [x] Local direct-J2000 type-2 SPK reading through jplephem is implemented.
 - [~] Astropy TEME/GCRS/ITRS and UTC/TDB conversions are implemented. Toolkit
   operations pin packaged IERS-A data, disable downloads, reject missing or
-  uncovered UT1 or polar motion, and warn for predictions of either. The
+  uncovered UT1 or polar motion, and use predictions without warning. The
   coverage-based staleness policy is documented; a broader independent
   frame-accuracy matrix remains incomplete.
 - [~] Tudat-free workflows, wheel/import checks and the CI matrix are in place;
@@ -126,10 +126,10 @@ implementation; the table is not an exhaustive compatibility guarantee.
 - Astropy supports the implemented TEME/GCRS/ITRS transformations with
   installed IERS data; the SPICE Earth-orientation method and arbitrary SPICE
   transformations remain Tudat-only. Toolkit operations pin IERS-A data, disable downloads and restore
-  temporary settings. Missing data, uncovered epochs and IERS-A predictions
-  have explicit errors or warnings. Both UT1 and polar motion are checked.
-  Package age alone does not determine validity: covered historical data are
-  accepted, predictions warn, and uncovered epochs fail. Other Astropy users
+  temporary settings. Missing data and uncovered epochs produce errors; IERS-A
+  predictions are used without warning and may be less accurate than observed
+  values. Both UT1 and polar-motion coverage are checked. Package age alone
+  does not determine coverage. Other Astropy users
   in the same process need external synchronization.
 - The backend-independent `LocalSpk` reader binds one explicit local file and
   validates direct type-2 segment coverage and frame. It uses jplephem without
@@ -325,11 +325,10 @@ does not establish general equivalence across all epochs and orbit types.
    public ITRF; only the explicit TudatPy+SPICE method uses internal ITRF93.
 5. Establish offline IERS, leap-second and SPK data provisioning, coverage,
    staleness and errors without undocumented global configuration changes.
-   [~] Toolkit IERS locking, local IERS-A pinning, prediction warnings,
-   missing/out-of-coverage errors and local SPK coverage are implemented.
-   A truncated IERS table is tested, and predictions or missing coverage in
-   either UT1 or polar motion are checked. Staleness uses coverage and data
-   status, not a package-age cutoff. External threads that call Astropy directly
+   [~] Toolkit IERS locking, local IERS-A pinning, missing/out-of-coverage
+   errors and local SPK coverage are implemented. Predictions are used without
+   warning. A truncated IERS table and missing coverage in either UT1 or polar
+   motion are tested. External threads that call Astropy directly
    still require synchronization; the broad IERS accuracy matrix remains open.
 
 ## High-level objective 5: Integrate workflows without TudatPy
@@ -415,9 +414,9 @@ does not establish general equivalence across all epochs and orbit types.
 
 **Time-conversion and offline IERS policy wrap-up:** complete for the implemented
 toolkit scope. The Astropy plugin now pins IERS-A data, disables downloads,
-reports missing/out-of-coverage data and warns for predictions. The remaining
-IERS work is broader independent accuracy and cross-application concurrency
-verification; staleness is assessed by epoch coverage and data status.
+reports missing/out-of-coverage data and uses predictions without warning.
+The remaining IERS work is broader independent accuracy and cross-application
+concurrency verification.
 
 **Frame-conversion API wrap-up:** the public API and `xform-oem` method
 selection are implemented. Mismatch, atomic-batch, metadata, inverse-reference

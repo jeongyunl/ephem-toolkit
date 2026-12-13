@@ -87,9 +87,10 @@ uses SPICE's `ITRF93` frame internally; this is not equivalent to Astropy ITRS.
 - `auto` (default): Uses the selected/configured `--backend`; the default
   automatic backend selection prefers TudatPy, which uses IAU 2006.
 
-Astropy uses local packaged IERS data without downloading updates, rejects
-epochs outside data coverage, and warns when using predicted Earth-orientation
-data. An explicit `--frame-method` takes precedence over `--backend` for frame
+Astropy uses local packaged IERS data without downloading updates and rejects
+epochs outside data coverage. Predicted Earth-orientation data are used without
+a warning and may be less accurate than observed data. An explicit
+`--frame-method` takes precedence over `--backend` for frame
 conversion; `--backend` continues to select implementations for other
 operations. A missing explicitly selected method or a conversion failure is
 reported rather than retried with another method.
