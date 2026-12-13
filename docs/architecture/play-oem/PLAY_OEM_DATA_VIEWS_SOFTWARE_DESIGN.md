@@ -49,6 +49,7 @@ backends. OEM parsing and derived-store scheduling remain outside this document.
 | `StoreTimeSeriesView` | Elapsed-time-axis conversion and seek metadata. |
 | `TimeSeriesDataView` | Shared 2D figure/axes construction, playback cursors, click-to-seek, and wx-panel lifecycle. |
 | `OrbitTimeSeriesView` | Standard orbit-view metadata and floating status/legend. |
+| `GenericTimeSeriesView` / `TimeSeriesDataProvider` | Provider-driven time-series presentation and snapshot/status contract. |
 | `TimeSeriesWxPanelMixin` | Reusable wx panel, canvas, floating controls, and callback lifecycle. |
 | `GroundStationAnalysisMixin` | Station selection and station-store support. |
 | `PlayerViewFactoryMixin` | Construct standard and station views. |
@@ -67,10 +68,9 @@ backends. OEM parsing and derived-store scheduling remain outside this document.
 | Direction Change | `direction_change.py` | `OrbitTimeSeriesView` | `direction-rates` |
 | Geocentric Distance | `distance.py` | `OrbitTimeSeriesView` | `kinematics`, `distance-delta` |
 | Ground Track | `ground_track.py` | Specialized wx/Matplotlib | Earth-fixed positions, footprints |
-| Elevation/Azimuth/Range | `ground_station.py` | Unified station renderer | `station-access` |
-| Station Status / Access | `ground_station.py` | Unified station renderer | Station metrics and access |
+| Elevation/Azimuth/Range | `elevation_profile.py`, `azimuth_profile.py`, `range_profile.py` | `GenericTimeSeriesView` with a profile-specific provider | `station-access` and current station metrics |
 | Pass List | `ground_station_passes.py` | Specialized pass view | Station access intervals |
-| Sky View | `ground_station_passes.py` | Specialized pass view | Selected pass profile |
+| Sky DataView | `ground_station_passes.py` | Specialized pass view | Selected pass profile |
 
 Presets are `overview`, `state`, `motion`, `access-overview`, `pass-study`, and `all`.
 
@@ -116,12 +116,12 @@ Standard orbit/diagnostic classes inherit `OrbitTimeSeriesView`, which extends
   initialization.
 
 Each view module owns its axis specifications, store query columns, artist
-bindings, rescaling, and data-specific updates. `TimeSeriesDataView` owns
-click-to-seek for every 2D time-series canvas. `OrbitTimeSeriesView` adds the
-standard floating legend and status surface. Ground Station profile renderers
-reuse `TimeSeriesDataView` while retaining their specialized controls and
-station status; they use the same click-to-seek and playback-cursor paths as
-the standard orbit/diagnostic views.
+bindings, rescaling, and data-specific updates. `TimeSeriesDataView` implements
+click-to-seek for orbit time-series canvases. `OrbitTimeSeriesView` adds the
+standard floating legend and status surface. Ground Station profiles instead
+use `GenericTimeSeriesView`, which implements its own click-to-seek; its
+providers supply profile snapshots and cursor status while the views add
+station-specific controls.
 
 Axes carry `_play_oem_seek_enabled`, `_play_oem_time_origin_s`, and
 `_play_oem_time_divisor_s`. Shared time-series seek handling rejects right
@@ -153,9 +153,10 @@ footprint owner is retained.
 
 ### Ground Station profiles
 
-`GroundStationView` owns station selection and store context. A profile renderer owns panel layout
-and profile-specific axes/status formatting. Shared support handles access tiers, point metrics,
-range, and elevation-mask filtering.
+Each profile view owns a provider and station controls. Its provider binds the
+store context, queries station access and current metrics, and supplies
+profile-specific axes, filtering, and status. `GenericTimeSeriesView` presents
+the returned snapshot.
 
 ### Pass views
 

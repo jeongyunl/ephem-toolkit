@@ -40,7 +40,7 @@
 - [~] Tudat-free workflows, wheel/import checks and the CI matrix are in place;
   the matrix has not run remotely and the remaining platform/Python matrix is
   not fully verified.
-- [~] The optional `sgp4` provider implements TLE inspection and SGP4/SDP4
+- [~] The `sgp4` provider implements TLE inspection and SGP4/SDP4
   propagation using Astropy frames; broader accuracy, performance and
   cross-platform verification remain open.
 - **Out of scope / Tudat-only:** Alternative numerical propagation and
@@ -80,13 +80,16 @@ Python APIs, and documenting unsupported capabilities.
   adding backend selection and clear unsupported-operation errors.
 - Backend computations run offline using packaged or user-provided local data.
   Existing explicitly network-based tools are outside this requirement.
-- The optional `sgp4` dependency was approved. Alternative numerical
+- The `sgp4` dependency was approved and is now required. Alternative numerical
   propagation and arbitrary SPICE frame or text/kernel loading parity are
   out of scope; do not silently substitute different models.
 - Preserve Tudat capabilities and document what Astropy and jplephem alone
   cannot provide, including SPICE frame/kernels and numerical dynamics.
 
 ## Baseline capability inventory
+
+This is the historical pre-implementation inventory, not the current API or
+capability status. Use the current capability matrix below for supported behavior.
 
 | Area | Existing implementation | Alternative scope |
 | --- | --- | --- |
@@ -111,7 +114,7 @@ implementation; the table is not an exhaustive compatibility guarantee.
 | Arbitrary SPICE frames and kernels | Supported where local Tudat/SPICE kernels and frames are available. | Unsupported; Astropy ITRS is not a substitute. |
 | Ground Track of inertial OEM states | Converts to public ITRF using automatic frame-method selection. | Supported through Astropy ITRS with local IERS data; auto selection uses Astropy when TudatPy is unavailable. |
 | Local SPK planetary ephemeris | Available to Tudat through SPICE | The shared `LocalSpk` reader supports direct J2000 type-2 segments; chain resolution, aberration corrections and other types are unsupported. |
-| TLE inspection and SGP4 propagation/fitting | Supported | Conditional: install `ephem-toolkit[sgp4]`; WGS-72 SGP4/SDP4 and Astropy TEME-to-J2000 conversion require offline IERS coverage. UTC leap-second instants and Alpha-5 TLE catalog numbers are unsupported. |
+| TLE inspection and SGP4 propagation/fitting | Supported | Supported with required `sgp4`; WGS-72 SGP4/SDP4 and Astropy TEME-to-J2000 conversion require offline IERS coverage. UTC leap-second instants and Alpha-5 TLE catalog numbers are unsupported. |
 | Perturbed numerical propagation/fitting | Supported with Tudat kernels and force models | Unsupported: Astropy and jplephem do not supply an integrator or Tudat's gravity, drag, SRP and dependent-variable models. |
 | Existing Kepler, Brouwer and DSST models | Shared toolkit implementations | Shared toolkit implementations; model-specific prerequisites still apply. |
 
@@ -135,7 +138,7 @@ implementation; the table is not an exhaustive compatibility guarantee.
   validates direct type-2 segment coverage and frame. It uses jplephem without
   mutating the process-global SPICE kernel pool. It is not a replacement for
   arbitrary SPICE kernel loading, chained body states, or force models.
-- The approved [sgp4](https://pypi.org/project/sgp4/) extra provides an
+- The required [sgp4](https://pypi.org/project/sgp4/) dependency provides an
   alternative SGP4 provider. Alternative numerical propagation is out of scope.
 - An offline subprocess test blocks TudatPy and network access while
   propagating a Kepler OMM and transforming its OEM with Astropy. A full test
@@ -224,7 +227,7 @@ does not establish general equivalence across all epochs and orbit types.
    models and dependent variables. [x] The capability matrix covers implemented
    and Tudat-only capabilities.
 4. Evaluate the optional SGP4 implementation, license, platforms and fidelity;
-   obtain approval before adding dependencies. [x] The approved optional SGP4
+   obtain approval before adding dependencies. [x] The approved SGP4
    provider is integrated; further verification is tracked separately.
 5. Define scientifically justified quantitative tolerances and independently
    sourced reference vectors before implementing each equivalent operation.

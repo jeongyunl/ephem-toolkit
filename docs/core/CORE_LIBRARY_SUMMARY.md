@@ -20,7 +20,7 @@ Propagator interfaces, orbital element conversions, and Brouwer/DSST mean-elemen
 - **ephem_toolkit.core.propagator.kepler** - `KeplerPropagator` (two-body), Cartesian ↔ Keplerian conversions, anomaly conversions, mean motion utilities
 - **ephem_toolkit.core.propagator.brouwer_j2** - `BrouwerJ2Propagator` (J2 mean-element), Brouwer mean ↔ osculating conversions, J2 secular propagation
 - **ephem_toolkit.core.propagator.dsst** - `DSSTPropagator` and DSST mean-element conversions
-- **ephem_toolkit.core.propagator.sgp4** - `Sgp4Propagator` (TudatPy or Astropy with the optional `sgp4` extra)
+- **ephem_toolkit.core.propagator.sgp4** - `Sgp4Propagator` (TudatPy or Astropy with `sgp4`)
 - **ephem_toolkit.core.propagator.numerical** - `NumericalPropagator` for perturbed Cartesian propagation (requires tudatpy)
 
 ### 3. [TLE, OMM, OEM & OPM](CORE_LIBRARY_TLE_OMM.md)
@@ -34,7 +34,7 @@ Two-Line Element sets, CCSDS Orbit Data Messages, and TLE/OMM conversions.
 
 ### 4. [Coordinate Transformations](CORE_LIBRARY_COORDINATE_TRANSFORMATIONS.md)
 Reference frame conversions and coordinate system transformations.
-- **ephem_toolkit.core.frame_utils** - TEME/J2000, SPICE frame, and inertial/body-fixed conversions
+- **ephem_toolkit.core.frame_utils** - Batch-bound TEME, inertial, and Earth-fixed conversions through selected frame plugins
 - **ephem_toolkit.core.wgs** - WGS-84 coordinate conversions (ECEF ↔ ENU, LLA ↔ ECEF)
 - **ephem_toolkit.core.aer** - AER (Azimuth-Elevation-Range) coordinate conversions
 
@@ -43,19 +43,19 @@ OEM data slicing and interpolation utilities.
 - **ephem_toolkit.core.slice_oem** - OEM state selection with time-based and index-based slicing
 - **ephem_toolkit.core.interpolator** - Hermite, Chebyshev, and Lagrange polynomial interpolation for time-series data
 - **ephem_toolkit.core.cli** - Common CLI utilities for parsing interpolation specifications
-- **ephem_toolkit.core.optional_dependencies** - Optional-module install guidance
+- **ephem_toolkit.core.optional_dependencies** - Missing-module install guidance
 
 ---
 
-## Optional dependency errors
+## Dependency errors
 
 CLI entry points should use `core.cli.run_cli`, which reports missing registered
 top-level modules using `core.optional_dependencies`. Register a module and
-its default extra there; use `optional_dependency_extras` when a command needs
-a different extra (for example, `play-oem` needs `playback` for Matplotlib).
+its distribution name there.
 Do not treat missing submodules or unrelated imports as a missing package.
 Backend capability selection retains its explicit availability and no-fallback
-rules, using the same extra-install command format.
+rules. Missing wxPython and VTK use the `playback` and `vtk` extras respectively
+in their installation hints.
 
 ## Quick Reference: Key Use Cases
 
@@ -74,7 +74,7 @@ rules, using the same extra-install command format.
 - Two-body Keplerian: `KeplerPropagator(initial_state=KeplerianState(...), mu_m3_s2=...)`
 - J2 secular mean-element: `BrouwerJ2Propagator(initial_state=KeplerianState(...), ...)`
 - DSST mean-element: `DSSTPropagator(initial_state=KeplerianState(...), ...)`; DSST and Brouwer mean elements are model-specific and not interchangeable
-- SGP4 (TLE): `Sgp4Propagator(initial_state=tle_obj)` (requires TudatPy or `ephem-toolkit[sgp4]`)
+- SGP4 (TLE): `Sgp4Propagator(initial_state=tle_obj)` (requires TudatPy or Astropy and `sgp4`)
 - Perturbed Cartesian: `create_numerical_propagator(config, initial_state)` (requires tudatpy)
 - `propagate_to` and `propagate_by` use `OutputMode`; `FINAL` returns `(epoch_s, Cartesian_state)`, `TRAJECTORY` returns samples, and `NONE` advances without returning a state
 - See: [Orbital Elements & Propagators](CORE_LIBRARY_ORBITAL_ELEMENTS.md)

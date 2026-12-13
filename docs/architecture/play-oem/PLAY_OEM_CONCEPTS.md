@@ -156,8 +156,9 @@ span when loading completes.
 - **N3a 3D backends**: 3D views have interchangeable Matplotlib/WxAgg and optional VTK backends.
   VTK uses OpenGL, but hardware acceleration depends on the platform and graphics context; it is
   not guaranteed. `auto` selects VTK only when its wx integration initializes successfully.
-- **N3 Dependencies**: wxPython, Matplotlib, and pyproj are provided by the optional `playback`
-  extra; VTK is a separate optional `vtk` extra. The base install does not require the GUI stack.
+- **N3 Dependencies**: Matplotlib and pyproj are required package dependencies.
+  Play-OEM requires wxPython from the `playback` extra; VTK is available through
+  the optional `vtk` extra.
 - **N4 Determinism**: the state at `t_now` depends only on `t_now`, not on how the clock got there.
 - **N4a Data honesty**: indicate OEM segment boundaries and gaps; never imply continuous data or valid interpolation across a gap. Label reference frames, units, altitude reference and interpolated cursor values clearly.
 - **N5 Quality**: follow [python_style_guide.md](../../development/python_style_guide.md); pure logic

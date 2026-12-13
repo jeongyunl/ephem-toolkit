@@ -1,10 +1,10 @@
 # ephem-toolkit
 
-Command-line tools for processing, converting, propagating, comparing, and visualizing OEM, OPM, OMM, and TLE ephemeris data with TudatPy and Tudat.
+Command-line tools for processing, converting, propagating, comparing, and visualizing OEM, OPM, OMM, and TLE ephemeris data.
 
 ## Overview
 
-This project provides a practical toolkit for working with ephemerides and related astrodynamics data. Built on top of [TudatPy](https://docs.tudat.space/en/latest/) and [Tudat](https://docs.tudat.space/), it includes command-line tools and an interactive OEM player for ingesting, transforming, comparing, propagating, and visualizing CCSDS OEM, OPM, OMM, and TLE data.
+This project provides a practical toolkit for working with ephemerides and related astrodynamics data. Its command-line tools and interactive OEM player support many workflows with Astropy and jplephem without TudatPy. When available, [TudatPy](https://docs.tudat.space/en/latest/) is preferred automatically; numerical propagation requires it.
 
 The toolkit supports workflows for working with ephemeris products: parse OEM, OMM, and TLE inputs, fit or convert mean elements, propagate trajectories, compare results, and visualize dependent variables and orbit differences.
 
@@ -204,8 +204,8 @@ Frame conversion can explicitly use TudatPy+SPICE, TudatPy+IAU 2006, or
 Astropy; Astropy uses locally installed IERS data. `xform-oem --frame-method`
 selects the method, with `auto` using the configured backend and TudatPy's IAU
 2006 model when TudatPy is selected. Legacy ITRF1993 input labels normalize to
-ITRF. For SGP4 without TudatPy, install `ephem-toolkit[sgp4]`; the optional
-provider uses WGS-72 SGP4 and Astropy for TEME-to-J2000 conversion. Its epochs
+ITRF. Without TudatPy, the included SGP4 provider uses WGS-72 SGP4 and Astropy
+for TEME-to-J2000 conversion. Its epochs
 must be covered by the locally installed IERS data; UTC leap-second instants
 are rejected because SGP4's UTC Julian-date convention cannot represent them
 unambiguously. Numerical propagation remains Tudat-only. `LocalSpk` reads direct
@@ -328,27 +328,21 @@ pyproject.toml              Project configuration and dependencies
 ### Requirements
 
 - Python 3.9 or newer
-- The package's required dependencies are installed with the project: Astropy, Astroquery, Colorama, jplephem, NumPy, Pandas, Tabulate, and TOMLI on Python 3.10 and earlier.
-- Install the optional `sgp4` extra to use the Astropy-based SGP4 provider without TudatPy:
-  ```bash
-  pip install ".[sgp4]"
-  ```
-- Install the optional `plotting` extra to use the plotting commands, which requires Matplotlib:
-  ```bash
-  pip install ".[plotting]"
-  ```
-- Install the optional `playback` extra to run `play-oem` (wxPython, Matplotlib, and pyproj). Add the separate `vtk` extra for the optional VTK 3D backend:
-  ```bash
-  pip install ".[playback]"
-  pip install ".[playback,vtk]"
-  ```
-  For an existing installation, use `pip install "ephem-toolkit[playback]"` in the same environment as `play-oem`.
-- The command-line error handler reports missing top-level optional modules with
-  the relevant extra to install. Missing internal submodules and unrelated
-  import errors retain their original diagnostics.
+- Required dependencies installed with the project include Astropy, Astroquery,
+  Colorama, jplephem, Matplotlib, NumPy, Pandas, PyERFA, pyproj, sgp4, Tabulate,
+  and TOMLI on Python 3.10 and earlier.
+- Play-OEM requires wxPython, available with `pip install ".[playback]"`.
+  Its VTK 3D backend is optional; install both extras with
+  `pip install ".[playback,vtk]"`. Without VTK, automatic backend selection
+  falls back to Matplotlib.
+- wxPython and VTK availability and GUI build requirements vary by platform and
+  Python version. Neither is required for a standard installation.
+- The command-line error handler reports missing registered top-level modules
+  with installation guidance. Missing internal submodules and unrelated import
+  errors retain their original diagnostics.
 - Numerical propagation and some orbit-fitting workflows require [TudatPy](https://docs.tudat.space/en/latest/), which is not installed as a package dependency and must be installed separately using the TudatPy installation instructions.
 
-To install the package without the plotting extra:
+To install the package and its required dependencies:
 
 ```bash
 pip install .

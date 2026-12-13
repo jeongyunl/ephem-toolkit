@@ -19,7 +19,7 @@ classDiagram
         class LoadState
         class TimelineRestoreState
         class RefreshState
-        class PlayerPanelManagementMixin
+        class PanelManagementMixin
         class PlayerStoreViewRefreshMixin
         class PlayerIncrementalLoadingMixin
         class PlayerViewFactoryMixin
@@ -73,6 +73,9 @@ classDiagram
         class RangeLifecycleSupport
         class StoreSeriesPlotView
         class StoreTimeSeriesView
+        class TimeSeriesDataView
+        class GenericTimeSeriesView
+        class TimeSeriesDataProvider
         class StoreStationViewSupport
         class GroundStationAnalysisMixin
         class TimeRangeSupport
@@ -100,8 +103,12 @@ classDiagram
         class GeocentricDistanceView
         class ground_track_view["views/ground_track.py <<module>>"]
         class GroundTrackView
-        class ground_station["views/ground_station.py <<module>>"]
-        class GroundStationView
+        class ElevationProfileView
+        class AzimuthProfileView
+        class RangeProfileView
+        class ElevationProfileDataProvider
+        class AzimuthProfileDataProvider
+        class RangeProfileDataProvider
         class ground_station_passes["views/ground_station_passes.py <<module>>"]
         class GroundStationPassesView
         class GroundStationPassListView
@@ -139,14 +146,14 @@ classDiagram
     PlayerApp *-- ControlWindow
     PlayerApp o-- DataViewPanelHost : hosts panels
 
-    PlayerApp --|> PlayerPanelManagementMixin
+    PlayerApp --|> PanelManagementMixin
     PlayerApp --|> PlayerStoreViewRefreshMixin
     PlayerApp --|> PlayerIncrementalLoadingMixin
     PlayerApp --|> PlayerViewFactoryMixin
     PlayerApp --|> Player3dViewFactoryMixin
     PlayerViewFactoryMixin ..> player_data_view_factory
     Player3dViewFactoryMixin ..> player_3d_data_view_factory
-    PlayerPanelManagementMixin ..> player_panel_management
+    PanelManagementMixin ..> player_panel_management
     PlayerAppState *-- StoreState
     PlayerAppState *-- LoadState
     PlayerAppState *-- TimelineRestoreState
@@ -186,8 +193,9 @@ classDiagram
     StoreViewBinding --> OemDataStore
     StoreSeriesPlotView --|> TimeRangeSupport
     StoreTimeSeriesView --|> StoreSeriesPlotView
-    OrbitTimeSeriesView --|> StoreTimeSeriesView
-    OrbitTimeSeriesView --|> TimeSeriesWxPanelMixin
+    TimeSeriesDataView --|> StoreTimeSeriesView
+    TimeSeriesDataView --|> TimeSeriesWxPanelMixin
+    OrbitTimeSeriesView --|> TimeSeriesDataView
     OrbitTimeSeriesView --|> DataViewSpecMixin
     StateComponentsView --|> OrbitTimeSeriesView
     SpeedAltitudeView --|> OrbitTimeSeriesView
@@ -196,9 +204,15 @@ classDiagram
     DirectionChangeView --|> OrbitTimeSeriesView
     GeocentricDistanceView --|> OrbitTimeSeriesView
     GroundTrackView --|> DataViewSpecMixin
-    GroundStationView --|> GroundStationAnalysisMixin
-    GroundStationView --|> StoreTimeSeriesView
-    GroundStationView --|> TimeSeriesWxPanelMixin
+    GenericTimeSeriesView --|> RangeLifecycleSupport
+    GenericTimeSeriesView --|> TimeSeriesWxPanelMixin
+    GenericTimeSeriesView --> TimeSeriesDataProvider : queries
+    ElevationProfileView --|> GenericTimeSeriesView
+    AzimuthProfileView --|> GenericTimeSeriesView
+    RangeProfileView --|> GenericTimeSeriesView
+    ElevationProfileView *-- ElevationProfileDataProvider
+    AzimuthProfileView *-- AzimuthProfileDataProvider
+    RangeProfileView *-- RangeProfileDataProvider
     GroundStationAnalysisMixin --|> StoreStationViewSupport
     GroundStationPassesView --|> StoreStationViewSupport
     GroundStationPassesView --|> RangeLifecycleSupport
@@ -214,8 +228,12 @@ classDiagram
     StoreViewContext --> DataView : binds
     PlayerApp --> DataViewSpec : opens
     GroundTrackView --> GroundTrackRun
-    GroundStationView --> GroundStation
-    GroundStationView --> StationAccess
+    ElevationProfileDataProvider --> GroundStation
+    AzimuthProfileDataProvider --> GroundStation
+    RangeProfileDataProvider --> GroundStation
+    ElevationProfileDataProvider --> StationAccess
+    AzimuthProfileDataProvider --> StationAccess
+    RangeProfileDataProvider --> StationAccess
     GroundStationPassListView --> GroundStation
     GroundStationSkyView --> GroundStation
     StateComponentsView --> OrbitSeries

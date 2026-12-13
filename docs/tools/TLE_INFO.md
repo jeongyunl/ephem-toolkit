@@ -9,7 +9,7 @@ For each input file, the command uses the selected SGP4 provider and reports the
 ## Synopsis
 
 ```bash
-tle-info <tle_file> [<tle_file> ...]
+tle-info [--backend {auto,tudatpy,astropy}] <tle_file> [<tle_file> ...]
 ```
 
 ## Options
@@ -17,12 +17,13 @@ tle-info <tle_file> [<tle_file> ...]
 | Option | Description |
 |--------|-------------|
 | `<tle_file>` | Path to one or more TLE files to process. |
+| `--backend {auto,tudatpy,astropy}` | Select the computation backend; the default follows the configured or automatic selection. |
 | `-h`, `--help` | Show the help message and exit. |
 
 ## Behavior
 
 - Reads each TLE file and extracts its orbital parameters.
-- Uses TudatPy SGP4, or Astropy with the optional `sgp4` package.
+- Uses TudatPy SGP4, or Astropy with the required `sgp4` package.
 - Uses local SPICE kernels with TudatPy, or local IERS data with Astropy.
 - Converts TLE mean elements to osculating Keplerian elements.
 - Computes the Cartesian state at the TLE reference epoch.
@@ -74,7 +75,7 @@ tle-info --help
 ## Requirements
 
 The command requires valid two-line element files and either TudatPy with local
-SPICE kernels or the `ephem-toolkit[sgp4]` extra with covered offline IERS data.
+SPICE kernels or Astropy and `sgp4` with covered offline IERS data.
 The Astropy provider uses the toolkit's WGS-84 Earth gravitational parameter
 for osculating elements, while TudatPy uses its SPICE Earth parameter. It
 rejects UTC leap-second instants and Alpha-5 catalog numbers are not supported

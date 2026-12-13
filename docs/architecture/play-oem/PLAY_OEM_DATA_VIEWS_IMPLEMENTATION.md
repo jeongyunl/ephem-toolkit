@@ -25,7 +25,10 @@ src/ephem_toolkit/play_oem/
     direction_change.py
     distance.py
     ground_track.py
-    ground_station.py
+    generic_time_series.py
+    elevation_profile.py
+    azimuth_profile.py
+    range_profile.py
     ground_station_passes.py
     trajectory3d/
   app/
@@ -170,9 +173,10 @@ changes, and clear map artists, callbacks, floating panels, and subscriptions on
 
 ### Ground Station
 
-`GroundStationView` maintains station selection/store context and forwards range, station, time,
-and close operations to the profile renderer. The renderer creates the profile panel, queries
-station access, draws bounded segments, applies elevation-mask behavior, and updates live status.
+Elevation, Azimuth, and Range profiles use separate `GenericTimeSeriesView`
+subclasses and providers. The provider tracks the selected station and store
+context, queries access and current metrics, clips and filters samples, and
+returns a `TimeSeriesSnapshot`; the view presents it and owns station controls.
 
 ### Pass List and Sky
 

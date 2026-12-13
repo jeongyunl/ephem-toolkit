@@ -74,4 +74,6 @@
 
 
 1. Propagation tools
-    1. Fixed-step resampling is implemented through `--step` / `-s` in the propagator CLIs.
+    1. Fixed-step output sampling is available via `--step` / `-s` in the
+       OMM/TLE propagation CLI. Numerical `propagate-orbit` instead writes its
+       integrator trajectory.

@@ -9,6 +9,7 @@ graph LR
 %% CLI packages use stadium shape ([...])
 %% Core library modules use default rectangle shape [...]
 %% CLI inventory follows [project.scripts] in pyproject.toml.
+%% Backend plugin nodes group capability modules loaded on demand.
 
     subgraph core["ephem_toolkit.core"]
         mod_core_aer[aer]
@@ -85,11 +86,12 @@ graph LR
     mod_core_convert_tle --> mod_core_omm
     mod_core_convert_tle --> mod_core_tle
     mod_core_convert_tle --> mod_core_consts
-    mod_core_frame_utils --> mod_core_spice_utils
     mod_core_frame_utils --> mod_backend_dispatch
     mod_core_time_utils --> mod_backend_dispatch
     mod_backend_dispatch --> mod_backend_tudatpy
     mod_backend_dispatch --> mod_backend_astropy
+    mod_backend_tudatpy --> mod_core_spice_utils
+    mod_backend_astropy --> mod_core_frame_utils
     mod_propagator_sgp4 --> mod_backend_dispatch
     mod_core_cli --> mod_interpolator_spec
     mod_core_oem --> mod_core_misc
@@ -114,7 +116,7 @@ graph LR
     mod_propagator_kepler --> mod_core_consts
     mod_propagator_kepler --> mod_propagator_base
     mod_propagator_numerical --> mod_propagator_base
-    mod_propagator_numerical --> mod_core_spice_utils
+    mod_propagator_numerical --> mod_backend_dispatch
     mod_propagator_sgp4 --> mod_core_tle
     mod_propagator_sgp4 --> mod_propagator_base
     mod_interpolator_package --> mod_interpolator_chebyshev
@@ -154,8 +156,7 @@ graph LR
     mod_util_slice_oem --> mod_core_cli
     mod_util_slice_oem --> mod_interpolator_spec
     mod_util_tle_info --> mod_core_cli
-    mod_util_tle_info --> mod_core_spice_utils
-    mod_util_tle_info --> mod_propagator_kepler
+    mod_util_tle_info --> mod_backend_dispatch
     mod_util_tle_to_omm --> mod_core_cli
     mod_util_tle_to_omm --> mod_core_convert_tle
     mod_util_tle_to_omm --> mod_core_time_utils
@@ -191,7 +192,6 @@ graph LR
     mod_util_propagate_omm --> mod_core_convert_tle
     mod_util_propagate_omm --> mod_core_provenance
     mod_util_propagate_omm --> mod_propagator_kepler
-    mod_util_propagate_omm --> mod_core_spice_utils
     mod_util_propagate_omm --> mod_core_tle
     mod_util_propagate_omm --> mod_core_time_utils
     mod_util_propagate_omm --> mod_core_cli
@@ -220,7 +220,6 @@ graph LR
     mod_util_oem_to_omm --> mod_core_omm
     mod_util_oem_to_omm --> mod_core_time_utils
     mod_util_oem_to_omm --> mod_core_tle
-    mod_util_oem_to_omm --> mod_core_spice_utils
     mod_util_oem_to_omm --> mod_propagator_brouwer_j2
     mod_util_oem_to_omm --> mod_propagator_dsst
     mod_util_oem_to_omm --> mod_propagator_base

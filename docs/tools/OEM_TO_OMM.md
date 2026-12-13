@@ -60,6 +60,7 @@ oem-to-omm [-h] -o <output_omm|-> [--fit-model <brouwer|dsst|sgp4>]
 | `<input_oem>` | Path to input CCSDS OEM file (use `-` to read from stdin) |
 | `-o`, `--output` | Save the fitted OMM to a file or `-` for stdout (required) |
 | `-v`, `--verbose` | Print detailed debug information to stderr |
+| `--backend {auto,tudatpy,astropy}` | Select the backend for supported computations, including SGP4 fitting. |
 | `--fit-model` | Mean-element model: `brouwer`, `dsst`, or `sgp4` (default: `sgp4`) |
 | `--mode` | Deprecated alias for `--fit-model`; legacy value `tle` maps to `sgp4` |
 | `--theory` | Override OMM `MEAN_ELEMENT_THEORY`; must match the selected model (`BROUWER`/`BROUWER-LYDDANE`, `DSST`, or `SGP4`) |
@@ -127,7 +128,7 @@ The SGP4 fit follows this workflow. Its mean-element and B* estimates use the fu
 
 ### Dependencies
 
-- TudatPy, or `ephem-toolkit[sgp4]` with covered offline IERS data, for SGP4 fitting and arc scoring
+- TudatPy, or Astropy and `sgp4` with covered offline IERS data, for SGP4 fitting and arc scoring
 - NumPy
 - `ephem_toolkit.core.ccsds.oem`, `ephem_toolkit.core.consts`, `ephem_toolkit.core.time_utils`, `ephem_toolkit.core.tle`
 - `ephem_toolkit.oem_to_omm.fit_common`, `ephem_toolkit.oem_to_omm.fit_tle_main`
@@ -150,7 +151,7 @@ Key algorithmic features:
 
 - `ephem_toolkit.core.tle` — TLE dataclass with stream, file, and text I/O methods
 - `ephem_toolkit.core.ccsds.omm` — OMM dataclass and utilities
-- `ephem_toolkit.core.kepler` — Keplerian element conversions with J2 corrections
+- `ephem_toolkit.core.propagator.kepler` and `brouwer_j2` — Keplerian and Brouwer J2 conversions
 - `ephem_toolkit.core.ccsds.oem` — OEM parsing utilities
 - `propagate-tle` — TLE propagation with SGP4
 - `propagate-omm` — Propagate an OMM or TLE input using the appropriate solver automatically
@@ -479,7 +480,7 @@ oem-to-omm --fit-model sgp4 --fit-span 3h -v input.oem -o output.omm
 
 - Python standard library
 - NumPy (for numerical computations)
-- TudatPy or `ephem-toolkit[sgp4]` for SGP4 propagation in SGP4 fitting
+- TudatPy or Astropy and `sgp4` for SGP4 propagation in SGP4 fitting
 - `ephem_toolkit.core.tle` — TLE dataclass and formatting
 - `ephem_toolkit.core.kepler` — Keplerian element conversions
 - `ephem_toolkit.core.ccsds.oem` — OEM parsing

@@ -68,14 +68,15 @@ src/ephem_toolkit/play_oem/
     direction_change.py distance.py
 ```
 
-`pyproject.toml` registers `play-oem` and declares a `playback` extra containing wxPython,
-Matplotlib, and pyproj. VTK is a separate optional extra; install the GUI and VTK integrations
-with `pip install "ephem-toolkit[playback,vtk]"`. The base install does not require the GUI stack.
+`pyproject.toml` registers `play-oem` and declares Matplotlib and pyproj as required
+dependencies. The `playback` extra installs the wxPython GUI dependency; the optional
+`vtk` extra installs the VTK rendering backend. Install both with
+`pip install "ephem-toolkit[playback,vtk]"`.
 
 Playback dependency validation was performed on macOS arm64 with Python 3.9; this is an install
 check, not cross-platform certification. Linux and Windows installs and GUI rendering have not
 been exercised in this environment. The repository ignores `poetry.lock`, so local lock validation
-is not a committed exact dependency set; clean installs resolve from the optional-dependency
+is not a committed exact dependency set; clean installs resolve from the dependency
 constraints in `pyproject.toml`.
 
 The wxPython migration acceptance and its 105-test run are historical. The latest complete
@@ -199,8 +200,9 @@ class DataView(Protocol):
 - The registry includes orbit and diagnostic views, Ground Track, and the Ground Station panels.
   `overview` opens trajectory and speed/altitude; `state` opens state components; `motion` opens
   RTN, angular velocity, direction change, and distance; `access-overview` and `pass-study` are
-  optional station presets;   `access-overview` expands to Station Status, Elevation Profile,
-  Azimuth Profile, Range Profile, and Ground Station Access. `all` expands to every registered
+  optional station presets; `access-overview` expands to Elevation Profile,
+  Azimuth Profile, and Range Profile, while `pass-study` opens Pass List and
+  Sky View. `all` expands to every registered
   view. The registry powers `--data-views` and panel selection.
 
 ### 4.3 Data-view implementation pattern
@@ -321,7 +323,7 @@ that the VTK render window completed its initial render. Backend selection error
 `vtk` reports a missing VTK package or failed wx/GL initialization with an install or
 graphics-support hint; `auto` falls back to Matplotlib only for those recognized VTK-unavailable
 conditions and reports the reason once. Install the optional integration with
-`pip install "ephem-toolkit[playback,vtk]"`.
+`pip install "ephem-toolkit[vtk]"`.
 
 **Testing.** The backend-neutral contract is tested on both backends: `build` + several `update` calls,
 and marker position == cursor-state position (Matplotlib: artist data; VTK: `actor.GetPosition()`).
@@ -503,7 +505,7 @@ The dependency-ordered, demo-first implementation sequence is maintained separat
 
 - Blitting with 3D axes is unreliable → the Matplotlib 3D backend updates the marker and redraws at a reduced rate (e.g. 10 fps) without blitting; VTK avoids this.
 - Embedded VTK uses the wx interactor and shares the application's wx event loop; do not start or pump a separate VTK loop. Linux and Windows rendering remain unverified.
-- VTK wheels may lag new Python versions; hence optional extra and automatic Matplotlib fallback (only if `VTK-KEEP`).
+- VTK wheels may lag new Python versions; the base installation does not require VTK, and automatic Matplotlib fallback handles supported runtime failures (only if `VTK-KEEP`).
 - GUI dependency availability is platform- and Python-version-specific; verify installation in
   each target environment rather than inferring support from a successful local install.
 - `wx.Slider` is integer-only. The timeline and speed controls use explicit integer ranges with documented mappings (§4.4).

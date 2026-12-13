@@ -112,8 +112,8 @@ Data comes from bounded store queries.
 
 ### Ground Station
 
-Ground Station profiles share station selection and store support. Elevation, Azimuth, and Range
-renderers own profile-specific axes, units, filtering, and status formatting.
+Elevation, Azimuth, and Range profiles use `GenericTimeSeriesView` with
+profile-specific providers for station access, axes, units, filtering, and status.
 
 ### Pass List and Sky View
 
@@ -140,7 +140,10 @@ src/ephem_toolkit/play_oem/
     direction_change.py
     distance.py
     ground_track.py
-    ground_station.py
+    generic_time_series.py
+    elevation_profile.py
+    azimuth_profile.py
+    range_profile.py
     ground_station_passes.py
     plotting.py
     plot_artist_bindings.py

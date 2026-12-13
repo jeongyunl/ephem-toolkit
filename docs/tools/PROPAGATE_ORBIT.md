@@ -8,13 +8,13 @@ The command reads one CCSDS OPM message containing a Cartesian state and propaga
 Earth with configurable spherical-harmonic gravity, third-body gravity,
 aerodynamic drag, solar radiation pressure, and numerical integration settings.
 
-The command usage is `propagate-orbit <input_opm|-> [OPTIONS]`, with output written to the
-`-o, --output` target or stdout by default.
+The command usage is `propagate-orbit <input_opm|-> -o <output_oem|-> [OPTIONS]`.
+Supply an output target explicitly; use `-` for stdout.
 
 ## Synopsis
 
 ```bash
-propagate-orbit <input_opm|-> [OPTIONS]
+propagate-orbit <input_opm|-> -o <output_oem|-> [OPTIONS]
 cat input.opm | propagate-orbit - -o - [OPTIONS]
 ```
 
@@ -24,11 +24,12 @@ cat input.opm | propagate-orbit - -o - [OPTIONS]
 |--------|-------------|
 | `<input_opm\|->` | Positional OPM input path, or `-` to read OPM content from stdin. |
 | `-d`, `--duration <duration>` | Simulation duration. Defaults to the configured simulation duration. |
-| `-o`, `--output <output_oem\|->` | Output OEM state history. `-` writes to stdout. |
+| `-o`, `--output <output_oem\|->` | Output OEM state history. Supply a path or `-` for stdout; omitting it leaves no usable output destination. |
 | `--data-only` | Write state vectors without OEM header or metadata. |
 | `--dep-vars <output_csv>` | Write dependent variables to a CSV file. |
 | `--name <name>` | Propagated satellite name. Defaults to the input OPM `OBJECT_NAME`, or `Satellite` if absent. |
 | `--mass <kg>` | Satellite mass in kilograms; overrides OPM `MASS`, which is used when this option is omitted. |
+| `--backend {auto,tudatpy,astropy}` | Select the computation backend. Numerical propagation requires TudatPy. |
 | `-h`, `--help` | Show the help message and exit. |
 
 ## Numerical Model Options
@@ -101,17 +102,17 @@ The model toggles accept `on` or `off`. Defaults for gravity, drag, and solar ra
 ## Examples
 
 ```bash
-propagate-orbit input.opm -d 6h
+propagate-orbit input.opm -d 6h -o -
 propagate-orbit input.opm --duration 90m --output propagated.oem
 cat input.opm | propagate-orbit - --output - --dep-vars dep_vars.csv
-propagate-orbit --earth-gravity 8x8 --drag on --srp off -d 2h
+propagate-orbit input.opm --earth-gravity 8x8 --drag on --srp off -d 2h -o -
 ```
 
 **Propagate from an OPM file:**
 
 ```bash
 propagate-orbit \
-	-d 1d \
+	-d 1d -o - \
 	input.opm
 ```
 
@@ -120,14 +121,14 @@ propagate-orbit \
 ```bash
 
 cat input.opm \
-	| propagate-orbit -d 2h
+	| propagate-orbit - -d 2h -o -
 ```
 
 **Disable drag and solar radiation pressure:**
 
 ```bash
 propagate-orbit \
-	-d 1d --drag off --srp off \
+	-d 1d --drag off --srp off -o - \
 	input.opm
 ```
 
@@ -136,7 +137,7 @@ propagate-orbit \
 ```bash
 propagate-orbit \
 	-d 12h --name MySat --mass 500 --drag-coeff 2.5 --drag-area 0.5 \
-	--srp-coeff 1.5 --dep-vars dep_vars.csv \
+	--srp-coeff 1.5 --dep-vars dep_vars.csv -o propagated.oem \
 	input.opm
 ```
 
@@ -145,15 +146,15 @@ propagate-orbit \
 ```bash
 propagate-orbit \
 	-d 12h --integrator rkf_78 --integrator-step-size 30,0.001,1000 \
-	--earth-gravity 8x8 \
+	--earth-gravity 8x8 -o propagated.oem \
 	input.opm
 ```
 
 ## Output
 
 The command prints a pre-propagation configuration summary and then writes the propagated state
-history. By default, the output is CCSDS OEM format on stdout; use `-o, --output <path>` to
-write the OEM history to a file or `--output -` to explicitly write to stdout.
+history. Use `-o, --output <path>` to write the CCSDS OEM history to a file or
+`--output -` to write it to stdout.
 
 With `--data-only`, the command writes raw state-vector lines without the OEM metadata header:
 

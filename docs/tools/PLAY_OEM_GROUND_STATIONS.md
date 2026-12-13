@@ -28,24 +28,22 @@ The station elevation mask is independent from the Ground Track footprint settin
 
 ## Focused Ground Station panels
 
-The graph selector offers Station Status, Elevation Profile, Azimuth Profile, Range
-Profile, Ground Station Access, Pass List, Sky View, and Pass Ground Track. Choose **Access
-Overview** or **Pass Study** from the preset selector in the Main Analysis header. Access
-Overview opens Station Status, Elevation Profile, Azimuth Profile, Range Profile, and Ground
-Station Access; Pass Study opens Pass List, Sky View, and Pass Ground Track as separate,
-stackable graph panels. Presets are also available through `--data-views access-overview` and
+The graph selector offers Elevation Profile, Azimuth Profile, Range Profile, Pass
+List, and Sky DataView. Choose **Access Overview** or **Pass Study** from the preset
+selector in the Main Analysis header. Access Overview opens the three profiles;
+Pass Study opens Pass List and Sky DataView as separate, stackable graph panels.
+Presets are also available through `--data-views access-overview` and
 `--data-views pass-study`; they do not change the default `overview` group. Use canonical view
-names directly: Elevation Profile is `elevation-profile`, Ground Station Access is
-`ground-station-access`, and Pass List is `pass-list`.
+names directly, such as `elevation-profile`, `azimuth-profile`, `range-profile`,
+`pass-list`, and `sky-view`.
 
-Station Status and the time profiles are available with no stations or no OEM and
+The time profiles are available with no stations or no OEM and
 display a relevant empty state. Use **Manage Ground Stations** to open the manager.
 
-Station Status shows current access, azimuth, elevation, and slant range. Elevation Profile plots
-elevation against time with access intervals and the station mask; its vertical scale is fixed at
-0°–95°. Ground Station Access combines the elevation graph, access intervals, pass summary,
-station metrics, and playback cursor in one station-analysis panel.
-Each Elevation, Azimuth, Range Profile, and Ground Station Access has a top-right station/settings
+Elevation Profile plots elevation against time with access intervals and the station mask;
+its vertical scale is fixed at 0°–95°. Each profile shows its current metric in
+its status panel.
+Each Elevation, Azimuth, and Range Profile has a top-right station/settings
 panel, an expanded top-left live-status panel, and a bottom-right floating legend where plotted
 series provide legend handles. Collapsed floating panels use the shared `≡` handle.
 Each Elevation, Azimuth, and Range Profile has its own **Show only above minimum elevation**
@@ -72,7 +70,7 @@ the station selector to highlight a station. Use **Station labels** to label all
 Selecting a marker does not seek playback or prepare access history. With no stations, the
 station controls are disabled and the map remains usable.
 
-Open **Pass List** or **Sky View** independently, or choose **Pass Study** to open both. The
+Open **Pass List** or **Sky DataView** independently, or choose **Pass Study** to open both. The
 chronological Pass List contains (timestamps are shown in the selected display time zone,
 UTC by default):
 
@@ -88,7 +86,7 @@ Range changes only filter the prepared results. If no cached pass overlaps, the 
 suggests widening Plot Range; this is distinct from no access anywhere in OEM coverage and from
 unavailable predictions.
 
-Select a row to synchronize it with Sky View and Pass Ground Track in that graph stack. Use
+Select a row to synchronize it with Sky DataView in that graph stack. Use
 **Follow selection** in the Main Analysis header to optionally synchronize station/pass selection
 from Main Analysis into Comparison; it is off by default. Azimuth is clockwise from north, with
 north at the top;
@@ -96,8 +94,7 @@ the horizon is the outside ring, zenith the center, and the station's minimum el
 as a mask ring. The path, start/peak/end markers, and textual summary describe the selected
 pass. The playback marker appears only while the playhead is within that pass. Use **Focus pass**
 to set the shared Plot Range to the pass, or **Seek to peak** to move playback to its stored peak.
-Row selection alone does neither. Pass Ground Track displays only the selected pass and marks the
-selected station; it does not imply radio visibility.
+Row selection alone does neither.
 
 ## Prediction limits
 

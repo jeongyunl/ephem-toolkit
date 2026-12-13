@@ -108,10 +108,9 @@ State vectors are expected in metres and metres per second at this layer; the
 OEM command-line adapter handles conversion to and from its kilometre-based
 units.
 
-The conversion code loads the required SPICE kernels on first use and caches
-both the kernel-load state and each rotation model for the lifetime of the
-Python process. The cache is module-global, so separate calls to
-the bound converter reuse the already-created model.
+The TudatPy frame plugin loads its required SPICE kernels when that plugin is
+imported, after backend selection. It creates rotation models lazily and
+caches them at module scope, so bound converters reuse the models.
 
 ## Related API notes
 

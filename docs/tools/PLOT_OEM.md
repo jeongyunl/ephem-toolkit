@@ -128,10 +128,10 @@ plot-oem --help
 
 ## Requirements
 
-Install the optional plotting dependencies before using the command:
+Install the package and its dependencies before using the command:
 
 ```bash
-pip install -e '.[plotting]'
+pip install -e .
 ```
 
 The command uses Matplotlib for rendering and NumPy for numerical processing.

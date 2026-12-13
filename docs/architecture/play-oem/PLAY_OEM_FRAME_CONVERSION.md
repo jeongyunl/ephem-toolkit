@@ -41,9 +41,10 @@ normalized to ITRF. J2000, EME2000, ICRF, and GCRF are normalized to J2000; TEME
 also supported. The selected frame-conversion method transforms inertial samples
 to ITRF; already Earth-fixed samples are copied. The result is position in meters
 and velocity in meters per second. The transformation includes the rotating-frame
-velocity term. For TEME, `frame_utils` estimates the rotation derivative using a
-centered difference at half a second either side of the sample epoch before the
-J2000-to-ITRF transformation.
+velocity term. The TudatPy TEME conversion estimates the rotation derivative
+using a centered difference at half a second either side of the sample epoch
+before the J2000-to-ITRF transformation. Astropy uses its coordinate
+transformation for TEME, and an ERFA-based J2000/ITRF path where applicable.
 
 Unsupported frames and non-Earth centers raise a ground-track preparation error;
 incomplete metadata during loading produces an unavailable state. Frame conversion

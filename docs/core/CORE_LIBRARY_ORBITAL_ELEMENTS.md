@@ -219,8 +219,7 @@ DSSTPropagator(
 
 **Module**: `ephem_toolkit.core.propagator.sgp4`
 
-SGP4 propagator using TudatPy or Astropy with the optional
-`ephem-toolkit[sgp4]` extra.
+SGP4 propagator using TudatPy or Astropy with the required `sgp4` dependency.
 
 - Initial state: `Tle` object (from `core.tle`)
 - Epoch derived from TLE `epoch_year`/`epoch_day` fields
