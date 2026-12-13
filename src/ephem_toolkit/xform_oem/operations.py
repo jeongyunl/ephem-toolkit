@@ -15,6 +15,8 @@ import ephem_toolkit.core.ccsds.oem as oem
 import ephem_toolkit.core.frame_utils as frame_utils
 import ephem_toolkit.core.time_utils as time_utils
 
+_FRAME_BATCH_SIZE = 4096
+
 
 def convert_to_aer(
     oem_data: oem.CcsdsOem,
@@ -132,13 +134,15 @@ def convert_ref_frame(
     )
     target_reference_frame = frame_utils.normalize_frame(target_ref_frame_name)
 
-    convert = frame_utils.bind_frame_conversion(
+    convert = frame_utils.bind_frame_conversion_batch(
         original_reference_frame, target_reference_frame, method=method
     )
-    converted_states = [
-        convert(epoch_tt_s, state_vector_m)
-        for epoch_tt_s, state_vector_m in oem_data.states
-    ]
+    converted_states = []
+    for start in range(0, len(oem_data.states), _FRAME_BATCH_SIZE):
+        batch = oem_data.states[start : start + _FRAME_BATCH_SIZE]
+        epochs = np.asarray([epoch for epoch, _ in batch], dtype=float)
+        states = np.stack([state for _, state in batch])
+        converted_states.extend(convert(epochs, states))
     for state, converted_state in zip(oem_data.states, converted_states):
         state[1][:] = converted_state
 

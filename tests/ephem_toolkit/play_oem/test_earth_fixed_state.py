@@ -39,6 +39,26 @@ def test_fixed_frame_batch_uses_array_copy_without_inertial_conversion(monkeypat
     assert converted is not states
 
 
+def test_inertial_batch_is_submitted_once(monkeypatch):
+    states = np.arange(18, dtype=float).reshape(3, 6)
+    epochs = np.arange(3, dtype=float)
+    calls = []
+
+    def bind(frame):
+        def convert(times, values):
+            calls.append((frame, times.copy(), values.copy()))
+            return values + 1
+        return convert
+
+    monkeypatch.setattr(ground_track, "_bind_inertial_state_to_itrf", bind)
+    result = ground_track.states_to_itrf_m_batch(states, "GCRF", epochs)
+    assert len(calls) == 1
+    assert calls[0][0] == "J2000"
+    np.testing.assert_array_equal(calls[0][1], epochs)
+    np.testing.assert_array_equal(calls[0][2], states)
+    np.testing.assert_array_equal(result, states + 1)
+
+
 @pytest.mark.parametrize(
     "method,degree",
     [("linear", None), ("hermite", 3), ("lagrange", 3), ("chebyshev", 3)],
@@ -66,7 +86,9 @@ def test_interpolates_converted_samples_and_reuses_them(monkeypatch, method, deg
     monkeypatch.setattr(
         ground_track,
         "_bind_inertial_state_to_itrf",
-        lambda frame: lambda t, state: convert(frame, t, state),
+        lambda frame: lambda times, states: np.stack(
+            [convert(frame, t, state) for t, state in zip(times, states)]
+        ),
     )
     converted = np.stack(
         [convert("J2000", t, row[1:7]) for t, row in zip(times, snapshot.raw)]
@@ -104,16 +126,16 @@ def test_configured_target_is_used_for_fixed_input_and_inertial_states(monkeypat
     calls = []
 
     def bind(source, target):
-        def convert(epoch, state):
-            calls.append((source, target, epoch))
-            return state + 1
+        def convert(epochs, states):
+            calls.extend((source, target, epoch) for epoch in epochs)
+            return states + 1
         return convert
 
     monkeypatch.setattr(ground_track, "EARTH_FIXED_FRAME_NAME", "ITRF")
     monkeypatch.setattr(
         core,
         "frame_utils",
-        SimpleNamespace(Frame=Frame, bind_frame_conversion=bind),
+        SimpleNamespace(Frame=Frame, bind_frame_conversion_batch=bind),
         raising=False,
     )
     state = np.array([7e6, 0, 0, 0, 7000, 0])

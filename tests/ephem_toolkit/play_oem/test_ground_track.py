@@ -53,7 +53,9 @@ def test_state_position_to_itrf_converts_inertial_state_at_epoch(
     monkeypatch.setattr(
         ground_track,
         "_bind_inertial_state_to_itrf",
-        lambda frame: lambda epoch, value: convert(frame, epoch, value),
+        lambda frame: lambda epochs, values: np.stack(
+            [convert(frame, epoch, value) for epoch, value in zip(epochs, values)]
+        ),
     )
 
     np.testing.assert_array_equal(
@@ -65,6 +67,7 @@ def test_state_position_to_itrf_converts_inertial_state_at_epoch(
 @pytest.mark.parametrize(
     ("state", "frame", "message"),
     [
+        (np.array(1.0), "ITRF", "invalid"),
         (np.zeros(5), "ITRF", "invalid"),
         (np.full(6, np.nan), "ITRF", "invalid"),
         (np.ones(6), "TOD", "not supported"),

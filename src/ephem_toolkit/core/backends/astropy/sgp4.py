@@ -9,7 +9,7 @@ import numpy as np
 from sgp4.api import SGP4_ERRORS, WGS72, Satrec
 
 from ...consts import J2000_JULIAN_DAY, METERS_PER_KILOMETER, SECONDS_PER_DAY
-from ...frame_utils import Frame, FrameConversionMethod, bind_frame_conversion
+from ...frame_utils import Frame, FrameConversionMethod, bind_frame_conversion_batch
 from ...time_utils import is_utc_leap_second, tt_minus_utc_seconds
 
 
@@ -19,8 +19,8 @@ class Sgp4Ephemeris:
     def __init__(self, line1: str, line2: str, body_name: str) -> None:
         self.satellite = Satrec.twoline2rv(line1, line2, WGS72)
         self.body_name = body_name
-        self._convert: Callable[[float, np.ndarray], np.ndarray] = (
-            bind_frame_conversion(
+        self._convert: Callable[[np.ndarray, np.ndarray], np.ndarray] = (
+            bind_frame_conversion_batch(
                 Frame.TEME, Frame.J2000, FrameConversionMethod.ASTROPY
             )
         )
@@ -42,7 +42,7 @@ class Sgp4Ephemeris:
                 f"(code {error})"
             )
         state = np.array((*position, *velocity), dtype=float) * METERS_PER_KILOMETER
-        return self._convert(epoch_tt_s, state)
+        return self._convert(np.asarray([epoch_tt_s]), state[np.newaxis, :])[0]
 
 
 def create_ephemeris(line1: str, line2: str, body_name: str) -> Sgp4Ephemeris:

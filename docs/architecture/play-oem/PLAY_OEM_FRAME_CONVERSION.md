@@ -11,7 +11,7 @@ policy and snapshot revision apply to both source-frame and Earth-fixed lookups.
 flowchart LR
     Raw["Committed OEM states"] --> Source["Source-frame lookup"]
     Raw --> Metadata["Snapshot source frame + Earth center"]
-    Metadata --> Dispatcher["bind_frame_conversion"]
+    Metadata --> Dispatcher["bind_frame_conversion_batch"]
     Backend["Configured backend<br/>auto / TudatPy / Astropy"] --> Dispatcher
     Dispatcher --> Samples["Convert support samples at their epochs"]
     Samples --> Cache["Bounded 8192-state cache"]
@@ -47,8 +47,10 @@ J2000-to-ITRF transformation.
 
 Unsupported frames and non-Earth centers raise a ground-track preparation error;
 incomplete metadata during loading produces an unavailable state. Frame conversion
-uses the selected backend and Earth-orientation model. Automatic selection follows
-the configured backend; TudatPy uses IAU 2006 by default.
+uses the selected backend and Earth-orientation model. Missing support samples
+are submitted as six-component batches; Astropy transforms each batch as an
+array while TudatPy evaluates its existing model for each sample. Automatic
+selection follows the configured backend; TudatPy uses IAU 2006 by default.
 
 ## Point lookup and cache
 

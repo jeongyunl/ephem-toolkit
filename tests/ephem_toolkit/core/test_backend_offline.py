@@ -138,7 +138,7 @@ socket.socket.connect = no_network
 
 from ephem_toolkit.core.backend import BackendError, load_backend, use_backend
 from ephem_toolkit.core.ccsds.oem import CcsdsOem
-from ephem_toolkit.core.frame_utils import Frame, bind_frame_conversion
+from ephem_toolkit.core.frame_utils import Frame, bind_frame_conversion_batch
 from ephem_toolkit.core.time_utils import datetime_to_tt_s
 from ephem_toolkit.play_oem.ground_track import states_to_itrf_m_batch
 import ephem_toolkit.propagate_omm.propagation
@@ -149,8 +149,10 @@ from ephem_toolkit.xform_oem.__main__ import main as xform_oem
 instant = datetime(2004, 4, 6, 7, 51, 28, tzinfo=timezone.utc)
 time_module = load_backend("time")
 assert time_module.tdb_s_to_datetime(time_module.datetime_to_tdb_s(instant)) == instant
-convert = bind_frame_conversion(Frame.TEME, Frame.ITRF)
-assert np.isfinite(convert(datetime_to_tt_s(instant), np.ones(6))).all()
+convert = bind_frame_conversion_batch(Frame.TEME, Frame.ITRF)
+assert np.isfinite(
+    convert(np.array([datetime_to_tt_s(instant)]), np.ones((1, 6)))
+).all()
 
 directory = Path(sys.argv[1])
 omm = CcsdsOmm(
@@ -175,7 +177,7 @@ transformed = CcsdsOem.from_file(transformed_path)
 assert transformed.meta.ref_frame == "ITRF"
 assert len(transformed.states) == len(source.states) > 1
 with use_backend("astropy"):
-    expected = bind_frame_conversion("J2000", "ITRF")
+    expected = bind_frame_conversion_batch("J2000", "ITRF")
     ground_track = states_to_itrf_m_batch(
         np.array([state for _, state in source.states]), "J2000",
         np.array([epoch for epoch, _ in source.states]),
@@ -183,7 +185,7 @@ with use_backend("astropy"):
 for i, ((epoch, state), (result_epoch, result)) in enumerate(
         zip(source.states, transformed.states)):
     assert epoch == result_epoch
-    expected_state = expected(epoch, state)
+    expected_state = expected(np.array([epoch]), state[np.newaxis, :])[0]
     np.testing.assert_allclose(result, expected_state, rtol=0, atol=0.01)
     np.testing.assert_allclose(ground_track[i], expected_state, rtol=0, atol=1e-8)
 
@@ -232,7 +234,7 @@ socket.socket.connect = no_network
 
 from ephem_toolkit.core.backend import use_backend
 from ephem_toolkit.core.ccsds.oem import CcsdsOem
-from ephem_toolkit.core.frame_utils import bind_frame_conversion
+from ephem_toolkit.core.frame_utils import bind_frame_conversion_batch
 from ephem_toolkit.play_oem.ground_track import states_to_itrf_m_batch
 from ephem_toolkit.xform_oem.__main__ import main as xform_oem
 
@@ -243,19 +245,23 @@ xform_oem([source_path, "-o", output_path, "--x-ref-frame", "ITRF93",
 output = CcsdsOem.from_file(output_path)
 assert output.meta.ref_frame == "ITRF"
 assert len(output.states) == len(source.states) > 1
-convert = bind_frame_conversion("J2000", "ITRF", method)
+convert = bind_frame_conversion_batch("J2000", "ITRF", method)
 for (epoch, state), (result_epoch, result) in zip(source.states, output.states):
     assert epoch == result_epoch
-    np.testing.assert_allclose(result, convert(epoch, state), rtol=0, atol=0.01)
+    np.testing.assert_allclose(
+        result, convert(np.array([epoch]), state[np.newaxis, :])[0], rtol=0, atol=0.01
+    )
 
 with use_backend("tudatpy"):
     ground_track = states_to_itrf_m_batch(
         np.array([state for _, state in source.states]), "J2000",
         np.array([epoch for epoch, _ in source.states]),
     )
-iau = bind_frame_conversion("J2000", "ITRF", "tudatpy-iau2006")
+iau = bind_frame_conversion_batch("J2000", "ITRF", "tudatpy-iau2006")
 for row, (epoch, state) in zip(ground_track, source.states):
-    np.testing.assert_allclose(row, iau(epoch, state), rtol=0, atol=1e-8)
+    np.testing.assert_allclose(
+        row, iau(np.array([epoch]), state[np.newaxis, :])[0], rtol=0, atol=1e-8
+    )
 """
     source = tmp_path / "input.oem"
     source.write_text(

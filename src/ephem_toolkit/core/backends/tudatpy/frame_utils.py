@@ -506,20 +506,24 @@ def convert_frame(
 
 
 class TudatFrameBackend:
-    def convert_frame(
+    def convert_frames(
         self,
         source: str,
         target: str,
-        epoch_tt_s: float,
-        state: np.ndarray,
+        epochs_tt_s: np.ndarray,
+        states: np.ndarray,
         method: str = "auto",
     ) -> np.ndarray:
-        result = convert_frame(
-            Frame(source), Frame(target), epoch_tt_s, state, method=method
-        )
-        if result is None:
-            raise ValueError(f"Unsupported frame conversion: {source} to {target}")
-        return result
+        converted = np.empty_like(states)
+        source_frame, target_frame = Frame(source), Frame(target)
+        for index, (epoch_tt_s, state) in enumerate(zip(epochs_tt_s, states)):
+            result = convert_frame(
+                source_frame, target_frame, float(epoch_tt_s), state, method=method
+            )
+            if result is None:
+                raise ValueError(f"Unsupported frame conversion: {source} to {target}")
+            converted[index] = result
+        return converted
 
 
 plugin = TudatFrameBackend()

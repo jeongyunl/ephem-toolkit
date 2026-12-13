@@ -207,8 +207,8 @@ def test_convert_ref_frame_mutates_states_and_returns_canonical_target(
     converted_state = original_state + 10.0
     monkeypatch.setattr(
         operations.frame_utils,
-        "bind_frame_conversion",
-        lambda *_args, **_kwargs: lambda _epoch, _state: converted_state,
+        "bind_frame_conversion_batch",
+        lambda *_args, **_kwargs: lambda _epoch, _state: converted_state[np.newaxis, :],
     )
 
     result = operations.convert_ref_frame(oem_data, "itrf")
@@ -230,9 +230,9 @@ def test_convert_ref_frame_normalizes_legacy_labels_and_forwards_method(
 
     def bind(source, target, method):
         bind_calls.append((source, target, method))
-        return lambda _epoch, _state: converted_state
+        return lambda _epoch, _state: converted_state[np.newaxis, :]
 
-    monkeypatch.setattr(operations.frame_utils, "bind_frame_conversion", bind)
+    monkeypatch.setattr(operations.frame_utils, "bind_frame_conversion_batch", bind)
 
     result = operations.convert_ref_frame(
         oem_data,
@@ -256,13 +256,14 @@ def test_convert_ref_frame_leaves_state_unchanged_when_conversion_fails(
         states=[(123.0, original_state.copy()), (124.0, original_state.copy())],
     )
     def convert(epoch, state):
-        if epoch == 124.0:
+        if 124.0 in epoch:
             raise ValueError("unavailable")
-        return original_state + 1
+        return state + 1
 
+    monkeypatch.setattr(operations, "_FRAME_BATCH_SIZE", 1)
     monkeypatch.setattr(
         operations.frame_utils,
-        "bind_frame_conversion",
+        "bind_frame_conversion_batch",
         lambda *_args, **_kwargs: convert,
     )
 
@@ -272,7 +273,10 @@ def test_convert_ref_frame_leaves_state_unchanged_when_conversion_fails(
     np.testing.assert_array_equal(oem_data.states[1][1], original_state)
 
 
-def test_convert_ref_frame_is_atomic_when_later_epoch_lacks_iers_coverage() -> None:
+def test_convert_ref_frame_is_atomic_when_later_epoch_lacks_iers_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(operations, "_FRAME_BATCH_SIZE", 1)
     original = np.array([7e6, 0, 0, 0, 7500, 0])
     oem_data = SimpleNamespace(
         meta=SimpleNamespace(ref_frame="J2000"),

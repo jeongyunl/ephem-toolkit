@@ -20,7 +20,7 @@
 - [x] The public frame API separates general backend selection from frame
   implementation selection. `FrameConversionMethod` supports `auto`,
   `tudatpy-spice`, `tudatpy-iau2006`, and `astropy`;
-  `bind_frame_conversion` binds one implementation and normalizes legacy
+  `bind_frame_conversion_batch` binds one implementation and normalizes legacy
   `ITRF1993` and `ITRF93` inputs to public `ITRF`.
 - [x] TudatPy and Astropy UTC/datetime/POSIX TDB conversions agree within
   1 microsecond for a post-1972 comparison matrix covering J2000, leap-second
@@ -33,7 +33,7 @@
   preserved behind backend-neutral plugin boundaries.
 - [x] Local direct-J2000 type-2 SPK reading through jplephem is implemented.
 - [~] Astropy TEME/GCRS/ITRS and UTC/TDB conversions are implemented. Toolkit
-  operations pin packaged IERS-A data, disable downloads, reject missing or
+  operations reuse packaged IERS-A data per process, disable downloads, reject missing or
   uncovered UT1 or polar motion, and use predictions without warning. The
   coverage-based staleness policy is documented; a broader independent
   frame-accuracy matrix remains incomplete.
@@ -72,7 +72,7 @@ Python APIs, and documenting unsupported capabilities.
 - Separate general backend selection (`auto`, `tudatpy`, `astropy`) from frame
   implementation selection (`auto`, `tudatpy-spice`, `tudatpy-iau2006`,
   `astropy`). Frame implementations are selected through
-  `FrameConversionMethod` and bound once by `bind_frame_conversion`. Legacy
+  `FrameConversionMethod` and bound once by `bind_frame_conversion_batch`. Legacy
   `ITRF1993` and `ITRF93` names normalize to public `ITRF`; they do not create
   a separate public frame or assert Astropy ITRS equivalence.
 - Redesign affected Python APIs without external-compatibility shims, migrating
@@ -91,7 +91,7 @@ Python APIs, and documenting unsupported capabilities.
 | Area | Existing implementation | Alternative scope |
 | --- | --- | --- |
 | Time | `core/time_utils.py` eagerly imports Tudat for UTC/TDB; TT uses a local leap-second table. | Astropy time scales, explicit precision and leap-second semantics. |
-| Frames | `core/frame_utils.py` provides TEME, inertial, and ITRF conversion through `FrameConversionMethod` and batch-bound `bind_frame_conversion`, with separate TudatPy+SPICE, TudatPy+IAU 2006, and Astropy implementations. | Astropy six-component TEME/GCRS/ITRS transforms; do not conflate ITRS with SPICE's internal ITRF93 realization. |
+| Frames | `core/frame_utils.py` provides TEME, inertial, and ITRF conversion through `FrameConversionMethod` and `bind_frame_conversion_batch`, with separate TudatPy+SPICE, TudatPy+IAU 2006, and Astropy implementations. | Astropy six-component TEME/GCRS/ITRS transforms; do not conflate ITRS with SPICE's internal ITRF93 realization. |
 | SPICE | `core/spice_utils.py` resolves and loads Tudat kernels. | jplephem reads SPK ephemerides; it does not replace arbitrary SPICE kernel or frame support. |
 | SGP4 | `core/propagator/sgp4.py` and `tle-info` use Tudat SGP4; multiple TLE and OMM workflows depend on it. | Evaluate an optional SGP4 library; otherwise report the operation unsupported. |
 | Numerical dynamics | `core/propagator/numerical.py` uses Tudat integrators, gravity, drag, SRP, and dependent variables. | Alternative numerical propagation is out of scope; existing functionality remains Tudat-only. |
@@ -261,8 +261,8 @@ does not establish general equivalence across all epochs and orbit types.
 7. Refine the public frame API around separate backend and implementation
    decisions. [x] `FrameConversionMethod` identifies `auto`,
    `tudatpy-spice`, `tudatpy-iau2006`, and `astropy`.
-   `bind_frame_conversion` normalizes frame names, binds one implementation,
-   validates six-component SI states and returns one repeated-state converter.
+   `bind_frame_conversion_batch` normalizes frame names, binds one implementation,
+   validates six-component SI state arrays and returns a batch converter.
    [x] Explicit method/backend conflicts, unavailable methods, calculation
    errors, later-epoch batch failures, canonical metadata and inverse reference
    cases have focused tests.
@@ -413,7 +413,7 @@ does not establish general equivalence across all epochs and orbit types.
 6. Update documentation and verify the backend and platform matrix.
 
 **Time-conversion and offline IERS policy wrap-up:** complete for the implemented
-toolkit scope. The Astropy plugin now pins IERS-A data, disables downloads,
+toolkit scope. The Astropy plugin now caches IERS-A data per process, disables downloads,
 reports missing/out-of-coverage data and uses predictions without warning.
 The remaining IERS work is broader independent accuracy and cross-application
 concurrency verification.

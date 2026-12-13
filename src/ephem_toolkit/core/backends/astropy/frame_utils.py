@@ -17,12 +17,12 @@ from ._iers import offline_iers, validate_earth_orientation_epoch
 
 
 class AstropyBackend:
-    def convert_frame(
+    def convert_frames(
         self,
         source: str,
         target: str,
-        epoch_tt_s: float,
-        state: np.ndarray,
+        epochs_tt_s: np.ndarray,
+        states: np.ndarray,
         method: str = "auto",
     ) -> np.ndarray:
         if method not in {"auto", "astropy"}:
@@ -33,7 +33,7 @@ class AstropyBackend:
         source = aliases.get(source, source)
         target = aliases.get(target, target)
         if source == target:
-            return state.copy()
+            return states.copy()
 
         frames = {"J2000": GCRS, "TEME": TEME, "ITRF": ITRS}
         if source not in frames or target not in frames:
@@ -42,14 +42,14 @@ class AstropyBackend:
         with offline_iers() as table:
             epoch = Time(
                 J2000_JULIAN_DAY,
-                epoch_tt_s / SECONDS_PER_DAY,
+                epochs_tt_s / SECONDS_PER_DAY,
                 format="jd",
                 scale="tt",
             )
             validate_earth_orientation_epoch(epoch, table)
             position = CartesianRepresentation(
-                state[:3] * u.m,
-                differentials=CartesianDifferential(state[3:] * u.m / u.s),
+                states[:, :3].T * u.m,
+                differentials=CartesianDifferential(states[:, 3:].T * u.m / u.s),
             )
             converted = frames[source](position, obstime=epoch).transform_to(
                 frames[target](obstime=epoch)
@@ -57,9 +57,10 @@ class AstropyBackend:
             cartesian = converted.cartesian
             return np.concatenate(
                 (
-                    cartesian.xyz.to_value(u.m),
-                    cartesian.differentials["s"].d_xyz.to_value(u.m / u.s),
-                )
+                    cartesian.xyz.to_value(u.m).T,
+                    cartesian.differentials["s"].d_xyz.to_value(u.m / u.s).T,
+                ),
+                axis=1,
             )
 
 

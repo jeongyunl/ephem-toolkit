@@ -91,23 +91,23 @@ def _ecef_to_wgs84_geodetic(ecef_m: np.ndarray) -> np.ndarray:
 
 def _bind_inertial_state_to_itrf(
     frame_name: str,
-) -> Callable[[float, np.ndarray], np.ndarray]:
+) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
     """Bind the frame converter only when an inertial OEM needs it."""
     from ephem_toolkit.core import frame_utils
 
     try:
         source_frame = frame_utils.Frame[frame_name]
         target_frame = frame_utils.Frame[EARTH_FIXED_FRAME_NAME]
-        transform = frame_utils.bind_frame_conversion(source_frame, target_frame)
+        transform = frame_utils.bind_frame_conversion_batch(source_frame, target_frame)
     except (KeyError, ValueError, RuntimeError) as error:
         raise GroundTrackPreparationError(
             f"Cannot convert OEM frame {frame_name!r} to "
             f"{EARTH_FIXED_FRAME_NAME}: {error}"
         ) from error
 
-    def convert(epoch_tt_s: float, state_m: np.ndarray) -> np.ndarray:
+    def convert(epochs_tt_s: np.ndarray, states_m: np.ndarray) -> np.ndarray:
         try:
-            return np.asarray(transform(epoch_tt_s, state_m), dtype=float)
+            return np.asarray(transform(epochs_tt_s, states_m), dtype=float)
         except (ValueError, RuntimeError) as error:
             raise GroundTrackPreparationError(
                 f"Cannot convert OEM frame {frame_name!r} to "
@@ -121,12 +121,14 @@ def state_position_to_itrf_m(
     state_m: np.ndarray, frame_name: str, epoch_tt_s: float
 ) -> np.ndarray:
     """Return a supported OEM position in the configured Earth-fixed frame."""
-    return _state_to_itrf_m_normalized(
-        state_m,
-        normalize_conversion_frame_name(frame_name),
-        epoch_tt_s,
-        source_frame_name=frame_name,
-    )[:3].copy()
+    state_m = np.asarray(state_m, dtype=float)
+    if state_m.shape != (6,):
+        raise GroundTrackPreparationError("OEM cursor state is invalid")
+    return states_to_itrf_m_batch(
+        state_m[np.newaxis, :],
+        frame_name,
+        np.asarray([epoch_tt_s], dtype=float),
+    )[0, :3].copy()
 
 
 def states_to_itrf_m_batch(
@@ -158,44 +160,12 @@ def states_to_itrf_m_batch(
         raise GroundTrackPreparationError(
             f"OEM frame {frame_name!r} is not supported for Ground Track"
         )
+    if not len(states_m):
+        return states_m.copy()
     transform = _bind_inertial_state_to_itrf(normalized_frame)
-    converted = np.empty_like(states_m)
-    for index, (epoch_tt_s_value, state_m) in enumerate(zip(epochs_tt_s, states_m)):
-        converted[index] = _state_to_itrf_m_normalized(
-            state_m,
-            normalized_frame,
-            float(epoch_tt_s_value),
-            source_frame_name=frame_name,
-            transform=transform,
-        )
-    return converted
-
-
-def _state_to_itrf_m_normalized(
-    state_m: np.ndarray,
-    normalized_frame: str,
-    epoch_tt_s: float,
-    *,
-    source_frame_name: str,
-    transform: Callable[[float, np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """Convert a complete state to the configured Earth-fixed frame at its epoch."""
-    state_m = np.asarray(state_m, dtype=float)
-    if state_m.shape != (6,) or not np.isfinite(state_m).all():
-        raise GroundTrackPreparationError("OEM cursor state is invalid")
-    if normalized_frame == EARTH_FIXED_FRAME_NAME:
-        return state_m.copy()
-    if normalized_frame not in SUPPORTED_SOURCE_FRAMES:
-        raise GroundTrackPreparationError(
-            f"OEM frame {source_frame_name!r} is not supported for Ground Track"
-        )
-    if transform is None:
-        transform = _bind_inertial_state_to_itrf(normalized_frame)
-    converted = transform(epoch_tt_s, state_m)
-    if converted.shape != (6,) or not np.isfinite(converted).all():
-        raise GroundTrackPreparationError(
-            f"Frame conversion returned an invalid state at TT epoch {epoch_tt_s:.3f}"
-        )
+    converted = transform(epochs_tt_s, states_m)
+    if converted.shape != states_m.shape or not np.isfinite(converted).all():
+        raise GroundTrackPreparationError("Frame conversion returned invalid states")
     return converted.copy()
 
 

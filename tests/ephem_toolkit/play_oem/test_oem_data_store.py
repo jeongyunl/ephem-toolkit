@@ -1919,37 +1919,71 @@ def test_earth_fixed_chunk_normalizes_frame_once(
         metadata=(("CENTER_NAME", "EARTH"), ("REF_FRAME", source_frame)),
     )
     normalized_names: list[str] = []
-    converted_epochs: list[float] = []
+    converted_epochs: list[np.ndarray] = []
     normalize = ground_track.normalize_frame_name
 
     def record_normalization(frame_name: str) -> str:
         normalized_names.append(frame_name)
         return normalize(frame_name)
 
-    def convert(frame_name: str, epoch: float, state: np.ndarray) -> np.ndarray:
+    def convert(frame_name: str, epochs: np.ndarray, states: np.ndarray) -> np.ndarray:
         assert frame_name == conversion_frame
-        converted_epochs.append(epoch)
-        result = state.copy()
-        result[:3] += epoch
+        converted_epochs.append(epochs.copy())
+        result = states.copy()
+        result[:, :3] += epochs[:, None]
         return result
 
     monkeypatch.setattr(ground_track, "normalize_frame_name", record_normalization)
     monkeypatch.setattr(
         ground_track,
         "_bind_inertial_state_to_itrf",
-        lambda frame: lambda epoch, state: convert(frame, epoch, state),
+        lambda frame: lambda epochs, states: convert(frame, epochs, states),
     )
 
-    query = store.earth_fixed_positions(store.snapshot(), (times[0], times[-1]), wait=True)
+    query = store.earth_fixed_positions(
+        store.snapshot(), (times[0], times[-1]), wait=True
+    )
 
     assert normalized_names == [source_frame]
     if conversion_frame is None:
         assert not converted_epochs
         expected_positions = states[:, :3]
     else:
-        assert converted_epochs == times.tolist()
+        assert len(converted_epochs) == 1
+        np.testing.assert_array_equal(converted_epochs[0], times)
         expected_positions = states[:, :3] + times[:, None]
     np.testing.assert_allclose(query.value[0].values[:, 1:], expected_positions)
+
+
+def test_failed_earth_fixed_batch_does_not_mark_rows_ready(monkeypatch) -> None:
+    times, states, segments = _series_samples()
+    store = _store_with_samples(
+        times,
+        states,
+        segments,
+        metadata=(("CENTER_NAME", "EARTH"), ("REF_FRAME", "GCRF")),
+    )
+    snapshot = store.snapshot()
+    calls = 0
+
+    def convert(epochs: np.ndarray, batch: np.ndarray) -> np.ndarray:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ground_track.GroundTrackPreparationError("uncovered epoch")
+        return batch.copy()
+
+    monkeypatch.setattr(ground_track, "_bind_inertial_state_to_itrf", lambda _: convert)
+    bounds = (times[0], times[-1])
+    with pytest.raises(ground_track.GroundTrackPreparationError, match="uncovered"):
+        store.earth_fixed_positions(snapshot, bounds, wait=True)
+
+    assert store._earth_fixed_ready is not None
+    assert not store._earth_fixed_ready.any()
+    query = store.earth_fixed_positions(snapshot, bounds, wait=True)
+    assert calls == 2
+    assert query.coverage.complete
+    np.testing.assert_array_equal(query.value[0].values[:, 1:], states[:, :3])
 
 
 def test_earth_fixed_computes_only_rows_inside_requested_range(monkeypatch) -> None:

@@ -64,6 +64,26 @@ their position differences had a median norm of 23.63 m and maximum of 35.17 m
 for the first range. This comparison does not establish an accuracy bound:
 the backend Earth-orientation models and data differ.
 
-Investigate safe reuse of parsed IERS data first, preserving offline behavior,
-coverage errors and synchronization; re-profile before considering additional
-batch conversion work.
+## IERS reuse and vectorized frame batches
+
+After process-lifetime IERS-A reuse and batch conversion, three fresh-process
+runs of the same 91-state workload on the same interpreter and machine gave:
+
+| Measurement | Before, median | After, median |
+|---|---:|---:|
+| Astropy first Ground Track query | 24.219 s | 0.505 s |
+| Astropy warmed-backend uncached query | 24.135 s | 0.0214 s |
+| TudatPy warmed-backend uncached query | 0.0181 s | 0.0176 s |
+| Astropy raw direct-store ingestion | 0.4956 s | 0.4939 s |
+
+The Astropy uncached median improved by approximately 1,129 times on this
+workload; this is not a general performance guarantee. A separate 1,441-state
+Astropy query took 0.172 s warmed and uncached, with 139 MB maximum process
+RSS including startup, loading and the benchmark. A warmed 13-state profile
+showed one vector frame conversion and no IERS table open. The cached table
+is loaded on first use and updated data require a process restart. Each
+operation still pins the table, disables downloads and restores settings.
+
+Pre-change and batched six-component results matched exactly for three
+sample states across six frame pairs on both local backends. These comparisons
+do not establish a general accuracy bound.

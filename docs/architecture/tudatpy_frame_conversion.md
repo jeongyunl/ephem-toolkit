@@ -1,7 +1,7 @@
 # TudatPy frame-conversion API notes
 
 The command-line frame-conversion entry point is `xform-oem`. It binds
-`core.frame_utils.bind_frame_conversion` once per source/target pair and
+`core.frame_utils.bind_frame_conversion_batch` once per source/target pair and
 explicitly selects `tudatpy-spice`, `tudatpy-iau2006`, or `astropy`. With
 `auto`, the configured backend is selected; TudatPy uses IAU 2006 by default.
 Legacy ITRF1993 inputs normalize to the public `ITRF` frame name.
@@ -22,7 +22,7 @@ The implementation uses:
   `compute_rotation_matrix_derivative_between_frames` as the SPICE fallback
 
 The state transformation includes the velocity contribution from the
-time-dependent rotation. `core.frame_utils.convert_frame` accepts states in
+time-dependent rotation. The bound converter accepts batches of states in
 metres and metres per second; `xform-oem` handles conversion to and from OEM
 km and km/s.
 

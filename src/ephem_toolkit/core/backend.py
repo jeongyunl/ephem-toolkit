@@ -49,12 +49,12 @@ class TimeBackend(Protocol):
 class FrameBackend(Protocol):
     """Frame-conversion operations supplied by a backend module."""
 
-    def convert_frame(
+    def convert_frames(
         self,
         source: str,
         target: str,
-        epoch_tt_s: float,
-        state: np.ndarray,
+        epochs_tt_s: np.ndarray,
+        states: np.ndarray,
         method: str = "auto",
     ) -> np.ndarray: ...
 

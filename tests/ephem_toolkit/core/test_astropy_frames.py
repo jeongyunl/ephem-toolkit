@@ -2,6 +2,7 @@
 
 import importlib.util
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from threading import Event, Thread
@@ -16,7 +17,7 @@ from ephem_toolkit.core.consts import METERS_PER_KILOMETER
 from ephem_toolkit.core.frame_utils import (
     Frame,
     FrameConversionMethod,
-    bind_frame_conversion,
+    bind_frame_conversion_batch,
     normalize_frame,
 )
 from ephem_toolkit.core.time_utils import datetime_to_tt_s
@@ -27,6 +28,10 @@ ROUND_TRIP_POSITION_TOLERANCE_M = 1e-3
 ROUND_TRIP_VELOCITY_TOLERANCE_M_S = 1e-5
 TEME_REFERENCE_POSITION_TOLERANCE_M = 2.0
 TEME_REFERENCE_VELOCITY_TOLERANCE_M_S = 0.002
+
+
+def _one(converter, epoch: float, state: np.ndarray) -> np.ndarray:
+    return converter(np.asarray([epoch]), np.asarray([state]))[0]
 
 
 def test_offline_iers_restores_astropy_setting_on_error() -> None:
@@ -47,7 +52,10 @@ def test_offline_iers_reports_missing_local_data(
 ) -> None:
     from astropy.utils import iers
 
+    from ephem_toolkit.core.backends.astropy import _iers
     from ephem_toolkit.core.backends.astropy._iers import offline_iers
+
+    monkeypatch.setattr(_iers, "_table", None)
 
     def missing_file(_path: str) -> None:
         raise OSError("missing IERS-A file")
@@ -56,6 +64,57 @@ def test_offline_iers_reports_missing_local_data(
     with pytest.raises(BackendError, match="astropy-iers-data"):
         with offline_iers():
             pass
+
+
+def test_offline_iers_loads_once_across_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from astropy.utils import iers
+
+    from ephem_toolkit.core.backends.astropy import _iers
+
+    monkeypatch.setattr(_iers, "_table", None)
+    original_open = iers.IERS_A.open
+    calls = []
+
+    def counted_open(path):
+        calls.append(path)
+        return original_open(path)
+
+    monkeypatch.setattr(iers.IERS_A, "open", counted_open)
+
+    def load():
+        with _iers.offline_iers() as table:
+            return table
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        tables = list(executor.map(lambda _: load(), range(4)))
+    assert len(calls) == 1
+    assert all(table is tables[0] for table in tables)
+
+
+def test_offline_iers_retries_failed_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    from astropy.utils import iers
+
+    from ephem_toolkit.core.backends.astropy import _iers
+
+    monkeypatch.setattr(_iers, "_table", None)
+    original_open = iers.IERS_A.open
+    calls = []
+
+    def fail_once(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise OSError("missing")
+        return original_open(path)
+
+    monkeypatch.setattr(iers.IERS_A, "open", fail_once)
+    with pytest.raises(BackendError, match="astropy-iers-data"):
+        with _iers.offline_iers():
+            pass
+    with _iers.offline_iers() as table:
+        assert table is not None
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize(
@@ -159,11 +218,129 @@ def test_frame_conversion_rejects_stale_truncated_iers_data(
 ) -> None:
     from astropy.utils import iers
 
+    from ephem_toolkit.core.backends.astropy import _iers
+
     table = iers.IERS_A.open(iers.IERS_A_FILE)[:30]
+    monkeypatch.setattr(_iers, "_table", None)
     monkeypatch.setattr(iers.IERS_A, "open", lambda _path: table)
     epoch = datetime_to_tt_s(datetime(2024, 4, 6, tzinfo=timezone.utc))
     with pytest.raises(BackendError, match="do not cover"):
-        bind_frame_conversion("J2000", "ITRF", "astropy")(epoch, np.ones(6))
+        _one(bind_frame_conversion_batch("J2000", "ITRF", "astropy"), epoch, np.ones(6))
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("J2000", "ITRF"),
+        ("ITRF", "J2000"),
+        ("TEME", "ITRF"),
+        ("ITRF", "TEME"),
+        ("TEME", "J2000"),
+        ("J2000", "TEME"),
+    ],
+)
+@pytest.mark.parametrize("method", ["astropy", "tudatpy-iau2006"])
+def test_frame_batch_matches_individual_conversions(
+    source: str, target: str, method: str
+) -> None:
+    if method.startswith("tudatpy") and importlib.util.find_spec("tudatpy") is None:
+        pytest.skip("TudatPy is not installed")
+    epochs = np.array([
+        datetime_to_tt_s(datetime(year, 4, 6, tzinfo=timezone.utc))
+        for year in (2004, 2021, 2026)
+    ])
+    states = np.array([
+        [7e6, 2e6, -1e6, -1000, 7000, 1300],
+        [6.9e6, 1.4e6, -9e5, -1500, 6800, 1400],
+        [-5e6, 4e6, 2e6, -3000, -5000, 3500],
+    ])
+    original = states.copy()
+    convert = bind_frame_conversion_batch(source, target, method)
+    expected = np.stack(
+        [_one(convert, epoch, state) for epoch, state in zip(epochs, states)]
+    )
+    actual = convert(epochs, states)
+    np.testing.assert_allclose(actual[:, :3], expected[:, :3], atol=1e-3, rtol=0)
+    np.testing.assert_allclose(actual[:, 3:], expected[:, 3:], atol=1e-5, rtol=0)
+    np.testing.assert_array_equal(states, original)
+    assert not np.shares_memory(actual, states)
+
+
+def test_frame_batch_validates_shape_and_values() -> None:
+    convert = bind_frame_conversion_batch("J2000", "ITRF", "astropy")
+    empty = convert(np.empty(0), np.empty((0, 6)))
+    assert empty.shape == (0, 6)
+    for epochs, states in [
+        (np.ones(1), np.ones(6)),
+        (np.ones((1, 1)), np.ones((1, 6))),
+        (np.ones(2), np.ones((1, 6))),
+        (np.array([np.nan]), np.ones((1, 6))),
+        (np.ones(1), np.full((1, 6), np.inf)),
+    ]:
+        with pytest.raises(ValueError, match="Frame conversion requires"):
+            convert(epochs, states)
+
+
+def test_frame_batch_rejects_late_uncovered_epoch() -> None:
+    epochs = np.array([
+        datetime_to_tt_s(datetime(year, 6, 1, tzinfo=timezone.utc))
+        for year in (2004, 1972)
+    ])
+    states = np.ones((2, 6))
+    with pytest.raises(BackendError, match="1972"):
+        bind_frame_conversion_batch("J2000", "ITRF", "astropy")(epochs, states)
+    np.testing.assert_array_equal(states, np.ones((2, 6)))
+
+
+@pytest.mark.parametrize("quantity", ["ut1", "polar_motion"])
+def test_iers_vector_coverage_checks_every_epoch(quantity: str) -> None:
+    from astropy.time import Time
+    from astropy.utils import iers
+
+    from ephem_toolkit.core.backends.astropy._iers import (
+        validate_earth_orientation_epoch,
+    )
+
+    class MixedTable:
+        def ut1_utc(self, _epoch, return_status=False):
+            return None, np.array([
+                iers.FROM_IERS_A_PREDICTION,
+                iers.TIME_BEYOND_IERS_RANGE if quantity == "ut1" else iers.FROM_IERS_B,
+            ])
+
+        def pm_xy(self, _epoch, return_status=False):
+            return None, None, np.array([
+                iers.FROM_IERS_A_PREDICTION,
+                iers.TIME_BEYOND_IERS_RANGE
+                if quantity == "polar_motion"
+                else iers.FROM_IERS_B,
+            ])
+
+    epochs = Time(["2026-01-01", "2026-01-02"], scale="tt")
+    with pytest.raises(BackendError, match="2026-01-02"):
+        validate_earth_orientation_epoch(epochs, MixedTable())
+
+
+def test_iers_vector_predictions_do_not_warn() -> None:
+    from astropy.time import Time
+    from astropy.utils import iers
+
+    from ephem_toolkit.core.backends.astropy._iers import (
+        validate_earth_orientation_epoch,
+    )
+
+    class PredictedTable:
+        def ut1_utc(self, _epoch, return_status=False):
+            return None, np.array([iers.FROM_IERS_B, iers.FROM_IERS_A_PREDICTION])
+
+        def pm_xy(self, _epoch, return_status=False):
+            return None, None, np.array([iers.FROM_IERS_A_PREDICTION, iers.FROM_IERS_B])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        validate_earth_orientation_epoch(
+            Time(["2026-01-01", "2026-01-02"], scale="tt"), PredictedTable()
+        )
 
 
 def test_vallado_teme_itrf_reference() -> None:
@@ -198,15 +375,15 @@ def test_vallado_teme_itrf_reference() -> None:
         * METERS_PER_KILOMETER
     )
     with use_backend("astropy"):
-        to_teme = bind_frame_conversion(
+        to_teme = bind_frame_conversion_batch(
             Frame.ITRF, Frame.TEME, FrameConversionMethod.ASTROPY
         )
-        to_itrf = bind_frame_conversion(
+        to_itrf = bind_frame_conversion_batch(
             Frame.TEME, Frame.ITRF, FrameConversionMethod.ASTROPY
         )
-        result = to_teme(epoch, terrestrial)
-        inverse_result = to_itrf(epoch, expected)
-        restored = to_itrf(epoch, result)
+        result = _one(to_teme, epoch, terrestrial)
+        inverse_result = _one(to_itrf, epoch, expected)
+        restored = _one(to_itrf, epoch, result)
     np.testing.assert_allclose(
         result[:3], expected[:3], atol=POSITION_TOLERANCE_M, rtol=0
     )
@@ -256,7 +433,7 @@ def test_vallado_teme_j2000_reference(method: str, inverse: bool) -> None:
         if inverse
         else ("TEME", "J2000", teme, j2000)
     )
-    result = bind_frame_conversion(source, target, method)(epoch, state)
+    result = _one(bind_frame_conversion_batch(source, target, method), epoch, state)
     np.testing.assert_allclose(
         result[:3], expected[:3], atol=TEME_REFERENCE_POSITION_TOLERANCE_M, rtol=0
     )
@@ -273,9 +450,11 @@ def test_vallado_teme_j2000_reference(method: str, inverse: bool) -> None:
 def test_teme_backends_agree_across_epochs(year: int, source: str, target: str) -> None:
     epoch = datetime_to_tt_s(datetime(year, 4, 6, 7, 51, tzinfo=timezone.utc))
     state = np.array([7e6, 2e6, -1e6, -1000, 7000, 1300])
-    astropy_result = bind_frame_conversion(source, target, "astropy")(epoch, state)
-    tudat_result = bind_frame_conversion(source, target, "tudatpy-iau2006")(
-        epoch, state
+    astropy_result = _one(
+        bind_frame_conversion_batch(source, target, "astropy"), epoch, state
+    )
+    tudat_result = _one(
+        bind_frame_conversion_batch(source, target, "tudatpy-iau2006"), epoch, state
     )
     np.testing.assert_allclose(
         tudat_result[:3],
@@ -303,8 +482,8 @@ def test_inertial_aliases_follow_j2000_dispatch(method: str, alias: str) -> None
         pytest.skip("TudatPy is not installed")
     epoch = datetime_to_tt_s(datetime(2004, 4, 6, tzinfo=timezone.utc))
     state = np.array([7e6, 2e6, -1e6, -1000, 7000, 1300])
-    expected = bind_frame_conversion("J2000", "TEME", method)(epoch, state)
-    actual = bind_frame_conversion(alias, "TEME", method)(epoch, state)
+    expected = _one(bind_frame_conversion_batch("J2000", "TEME", method), epoch, state)
+    actual = _one(bind_frame_conversion_batch(alias, "TEME", method), epoch, state)
     np.testing.assert_array_equal(actual, expected)
 
 
@@ -325,10 +504,10 @@ def test_explicit_frame_method_selects_backend(
     selected_backends: list[str] = []
 
     class FakeBackend:
-        def convert_frame(
+        def convert_frames(
             self, source, target, epoch, state, conversion_method="auto"
         ) -> np.ndarray:
-            calls.append((source, target, epoch, conversion_method))
+            calls.append((source, target, float(epoch[0]), conversion_method))
             return state
 
     monkeypatch.setattr(frame_utils, "load_backend", lambda _capability: FakeBackend())
@@ -339,9 +518,9 @@ def test_explicit_frame_method_selects_backend(
 
     monkeypatch.setattr(frame_utils, "use_backend", selected_backend)
 
-    converter = bind_frame_conversion(Frame.J2000, Frame.ITRF, method)
+    converter = bind_frame_conversion_batch(Frame.J2000, Frame.ITRF, method)
     state = np.ones(6)
-    np.testing.assert_array_equal(converter(123.0, state), state)
+    np.testing.assert_array_equal(_one(converter, 123.0, state), state)
 
     assert selected_backends == [backend_name]
     assert calls == [("J2000", "ITRF", 123.0, method.value)]
@@ -353,7 +532,7 @@ def test_explicit_method_overrides_and_restores_backend_context(
     state = np.array([7e6, 0, 0, 0, 7500, 0])
     epoch = datetime_to_tt_s(datetime(2004, 4, 6, tzinfo=timezone.utc))
     with use_backend("astropy"):
-        expected = bind_frame_conversion("J2000", "ITRF")(epoch, state)
+        expected = _one(bind_frame_conversion_batch("J2000", "ITRF"), epoch, state)
     original_find_spec = importlib.util.find_spec
 
     def find_spec(name, *args, **kwargs):
@@ -363,10 +542,10 @@ def test_explicit_method_overrides_and_restores_backend_context(
 
     monkeypatch.setattr(importlib.util, "find_spec", find_spec)
     with use_backend("tudatpy"):
-        converter = bind_frame_conversion("J2000", "ITRF", "astropy")
+        converter = bind_frame_conversion_batch("J2000", "ITRF", "astropy")
         with pytest.raises(BackendError, match="requested 'tudatpy'"):
             backend.load_backend("numerical")
-        np.testing.assert_array_equal(converter(epoch, state), expected)
+        np.testing.assert_array_equal(_one(converter, epoch, state), expected)
 
 
 def test_unavailable_explicit_method_does_not_fall_back(
@@ -382,7 +561,7 @@ def test_unavailable_explicit_method_does_not_fall_back(
     monkeypatch.setattr(importlib.util, "find_spec", find_spec)
     with use_backend("tudatpy"):
         with pytest.raises(BackendError, match="requested 'astropy'"):
-            bind_frame_conversion("J2000", "ITRF", "astropy")
+            bind_frame_conversion_batch("J2000", "ITRF", "astropy")
 
 
 def test_frame_computation_failure_does_not_fall_back(
@@ -393,14 +572,14 @@ def test_frame_computation_failure_does_not_fall_back(
     def fail(*args, **kwargs):
         raise BackendError("frame calculation failed")
 
-    monkeypatch.setattr(plugin, "convert_frame", fail)
+    monkeypatch.setattr(plugin, "convert_frames", fail)
     with use_backend("tudatpy"):
-        converter = bind_frame_conversion("J2000", "ITRF", "astropy")
+        converter = bind_frame_conversion_batch("J2000", "ITRF", "astropy")
         with pytest.raises(BackendError, match="frame calculation failed"):
-            converter(0.0, np.ones(6))
+            _one(converter, 0.0, np.ones(6))
 
 
 def test_astropy_rejects_uncovered_epoch() -> None:
     with use_backend("astropy"):
         with pytest.raises(BackendError, match="do not cover"):
-            bind_frame_conversion(Frame.J2000, Frame.ITRF)(1e11, np.ones(6))
+            _one(bind_frame_conversion_batch(Frame.J2000, Frame.ITRF), 1e11, np.ones(6))

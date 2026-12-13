@@ -77,7 +77,9 @@ DEEP = (
 )
 def test_vallado_teme_reference(lines, minutes, reference, monkeypatch) -> None:
     # Vallado SGP4 verification tcppver.out: TEME km and km/s, WGS-72.
-    monkeypatch.setattr(sgp4, "bind_frame_conversion", lambda *args: lambda t, s: s)
+    monkeypatch.setattr(
+        sgp4, "bind_frame_conversion_batch", lambda *args: lambda t, s: s
+    )
     parsed = Tle.from_text("\n".join(lines))
     epoch = tle_epoch_to_tt_s(parsed.epoch_year, parsed.epoch_day)
     result = sgp4.create_ephemeris(*lines, "test").cartesian_state(epoch + 60 * minutes)
@@ -90,7 +92,9 @@ def test_vallado_teme_reference(lines, minutes, reference, monkeypatch) -> None:
 
 
 def test_leap_second_boundary_and_errors(monkeypatch) -> None:
-    monkeypatch.setattr(sgp4, "bind_frame_conversion", lambda *args: lambda t, s: s)
+    monkeypatch.setattr(
+        sgp4, "bind_frame_conversion_batch", lambda *args: lambda t, s: s
+    )
     ephemeris = sgp4.create_ephemeris(*NEAR, "test")
     dates = []
 

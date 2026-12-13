@@ -45,8 +45,10 @@ data error and should be resolved by installing or updating
 rather than approximated. Predicted UT1 or polar-motion values are used without
 a warning and can be less accurate than observed values. An older table can
 serve covered historical data but may contain outdated predictions; epochs
-outside its coverage fail. Toolkit operations bind the IERS table once for the
-operation and restore Astropy's settings afterward.
+outside its coverage fail. The packaged table is loaded lazily and reused for
+the lifetime of the process; restart to pick up updated data. Toolkit
+operations pin that table for each operation and restore Astropy's settings
+afterward.
 Tudat's SPICE helpers and rotation models described below are internal to its
 backend module.
 
@@ -56,9 +58,11 @@ Enumeration of the supported reference frames listed above.
 #### `FrameConversionMethod`
 Enumeration of `AUTO`, `TUDATPY_SPICE`, `TUDATPY_IAU2006`, and `ASTROPY`.
 
-#### `bind_frame_conversion(base_frame: Frame | str, target_frame: Frame | str, method: FrameConversionMethod = FrameConversionMethod.AUTO)`
-Bind a converter once, then call it with `(epoch_tt_s, state_m)`. Epochs are TT
-seconds since J2000; six-component states use metres and metres per second.
+#### `bind_frame_conversion_batch(base_frame: Frame | str, target_frame: Frame | str, method: FrameConversionMethod = FrameConversionMethod.AUTO)`
+Bind a converter once, then call it with `(epochs_tt_s, states_m)`. Epochs are
+a finite `(N,)` array of TT seconds since J2000; states and results are `(N, 6)`
+arrays using metres and metres per second. Single states use one-row batches;
+empty batches return an empty array. Inputs are not modified.
 Legacy ITRF1993/ITRF93 strings are accepted and normalized to ITRF. Velocity
 includes the rotating-frame transport term. Unsupported conversions raise an
 error rather than returning an unchanged state.
