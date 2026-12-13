@@ -1,8 +1,12 @@
 """Checks for the headless direct-store loader benchmarks."""
 
+import json
+import subprocess
+import sys
 from pathlib import Path
 from threading import Event
 
+import numpy as np
 import pytest
 
 from ephem_toolkit.play_oem import time_range
@@ -196,3 +200,103 @@ def test_vectorization_benchmark_reports_series_and_station_profiles(
     assert "synthetic rows=200000" in output
     assert "Vectorized series kinematics:" in output
     assert "Cold station access (0.001 days):" in output
+
+
+def test_backend_benchmark_profiles_and_checks_worker(tmp_path: Path) -> None:
+    source = tmp_path / "inertial.oem"
+    source.write_text(
+        "CCSDS_OEM_VERS = 2.0\n"
+        "META_START\n"
+        "OBJECT_NAME = TEST\n"
+        "CENTER_NAME = EARTH\n"
+        "REF_FRAME = GCRF\n"
+        "TIME_SYSTEM = UTC\n"
+        "META_STOP\n"
+        + "".join(
+            f"2026-01-01T00:0{minute}:00 7000 {minute} 0 0 7.5 0\n"
+            for minute in range(8)
+        ),
+        encoding="utf-8",
+    )
+    profile = tmp_path / "track.prof"
+    arrays = tmp_path / "earth.npz"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.bench_play_oem_backends",
+            str(source),
+            "--backend",
+            "astropy",
+            "--range-days",
+            str(1 / 1440),
+            "--profile",
+            str(profile),
+            "--arrays",
+            str(arrays),
+            "--verify-worker",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    result_line = next(
+        line
+        for line in completed.stdout.splitlines()
+        if line.startswith("BENCH_RESULT ")
+    )
+    result = json.loads(result_line.removeprefix("BENCH_RESULT "))
+    assert result["sample_count"] == result["session_state_count"] == 8
+    assert result["requested_rows"] == result["second_requested_rows"] == 2
+    assert result["earth_rows"] == 2
+    assert len(result["cached_track_s"]) == 5
+    assert result["second_query_profiled"] is True
+    assert result["worker_provider_observations"][0][0].startswith("oem-derived")
+    assert ".astropy." in result["worker_provider_observations"][0][1]
+    assert profile.is_file()
+    assert profile.with_name(f"{profile.name}.txt").is_file()
+    with np.load(arrays) as saved:
+        assert saved["earth"].shape == (2, 4)
+        assert np.isfinite(saved["earth"]).all()
+
+
+@pytest.mark.parametrize("range_days", ["nan", "0"])
+def test_backend_benchmark_rejects_invalid_range(range_days: str) -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.bench_play_oem_backends",
+            "tests/data/JPSS-1_small.oem",
+            "--backend",
+            "astropy",
+            "--range-days",
+            range_days,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode != 0
+    assert "--range-days must be finite and positive" in completed.stderr
+
+
+def test_backend_benchmark_rejects_insufficient_coverage() -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.bench_play_oem_backends",
+            "tests/data/JPSS-1_small.oem",
+            "--backend",
+            "astropy",
+            "--range-days",
+            "1",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode != 0
+    assert "the OEM does not contain two non-overlapping ranges" in completed.stderr
