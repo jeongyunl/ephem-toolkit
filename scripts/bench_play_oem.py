@@ -790,6 +790,7 @@ def run_gui_stall_probe(
     pending_range_render_at: list[Optional[float]] = [None]
     track_opened_at: list[Optional[float]] = [None]
     track_ready_at: list[Optional[float]] = [None]
+    track_ready_details: list[Optional[tuple[tuple[float, float], int, int]]] = [None]
     track_opened_during_load: list[Optional[bool]] = [None]
     memory_samples: list[tuple[str, dict[str, int]]] = []
     queue_maxima = {
@@ -881,6 +882,17 @@ def run_gui_stall_probe(
                 )
                 if _ground_track_ready(opened.data_view, expected_bounds):
                     track_ready_at[0] = time.perf_counter()
+                    store = current_store()
+                    if store is not None and expected_bounds is not None:
+                        snapshot = store.snapshot()
+                        times = snapshot.raw[:, 0]
+                        rows = int(
+                            np.searchsorted(times, expected_bounds[1], side="right")
+                            - np.searchsorted(times, expected_bounds[0], side="left")
+                        )
+                        track_ready_details[0] = (
+                            expected_bounds, snapshot.sample_count, rows
+                        )
 
         connection = canvas.mpl_connect("draw_event", observe_draw)
         draw_connections.append((canvas, connection, panel_id))
@@ -1241,6 +1253,12 @@ def run_gui_stall_probe(
             f"{track_ready_at[0] - track_opened_at[0]:.3f}s "
             f"(opened during load={track_opened_during_load[0]})"
         )
+        if track_ready_details[0] is not None:
+            bounds, snapshot_count, requested_rows = track_ready_details[0]
+            print(
+                f"Ground Track data-ready range TT seconds: {bounds}, "
+                f"snapshot rows={snapshot_count}, requested rows={requested_rows}"
+            )
         if drive_ranges:
             print(
                 f"overlap range requests: {len(range_requests)}/{len(range_milestones)}"

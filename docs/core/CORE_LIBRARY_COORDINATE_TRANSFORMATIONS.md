@@ -16,7 +16,7 @@ This document covers reference frame conversions and coordinate system transform
 
 ### Key Dependencies
 - `numpy`
-- TudatPy or Astropy, selected through `ephem_toolkit.core.backend`
+- TudatPy or Astropy and PyERFA, selected through `ephem_toolkit.core.backend`
 
 ### Supported Frames and Dispatch
 
@@ -49,6 +49,12 @@ outside its coverage fail. The packaged table is loaded lazily and reused for
 the lifetime of the process; restart to pick up updated data. Toolkit
 operations pin that table for each operation and restore Astropy's settings
 afterward.
+For geocentric J2000/ITRF conversions, the Astropy backend uses ERFA's
+IAU 2006/2000A celestial-to-terrestrial rotation with the same local IERS data.
+It computes frame-induced velocity with a one-second centered difference.
+If that difference would extend beyond IERS coverage, it uses Astropy's
+coordinate transformation directly to preserve its boundary behavior.
+Other frame pairs continue to use Astropy coordinate transformations.
 Tudat's SPICE helpers and rotation models described below are internal to its
 backend module.
 

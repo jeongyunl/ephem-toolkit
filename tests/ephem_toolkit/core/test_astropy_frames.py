@@ -266,6 +266,132 @@ def test_frame_batch_matches_individual_conversions(
     assert not np.shares_memory(actual, states)
 
 
+@pytest.mark.parametrize(("source", "target"), [("J2000", "ITRF"), ("ITRF", "J2000")])
+def test_geocentric_batch_matches_astropy_differential_transform(
+    source: str, target: str
+) -> None:
+    import astropy.units as u
+    from astropy.coordinates import (
+        GCRS,
+        ITRS,
+        CartesianDifferential,
+        CartesianRepresentation,
+    )
+    from astropy.time import Time
+
+    from ephem_toolkit.core.backends.astropy._iers import offline_iers
+    from ephem_toolkit.core.consts import J2000_JULIAN_DAY, SECONDS_PER_DAY
+
+    before_leap = datetime_to_tt_s(
+        datetime(2016, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+    )
+    epochs = np.array([
+        datetime_to_tt_s(datetime(2004, 4, 6, tzinfo=timezone.utc)),
+        before_leap,
+        before_leap + 1.5,
+        datetime_to_tt_s(datetime(2017, 1, 1, tzinfo=timezone.utc)),
+        datetime_to_tt_s(datetime(2026, 7, 9, tzinfo=timezone.utc)),
+    ])
+    states = np.array([
+        [7e6, 2e6, -1e6, -1000, 7000, 1300],
+        [6.9e6, 1.4e6, -9e5, -1500, 6800, 1400],
+        [-5e6, 4e6, 2e6, -3000, -5000, 3500],
+        [0, 0, 0, -3000, 2000, 500],
+        [1e6, -6e6, 3e6, 0, 0, 0],
+    ])
+    rng = np.random.default_rng(42)
+    random_epochs = rng.uniform(epochs[0], epochs[-1], 64)
+    random_states = rng.normal(size=(64, 6)) * [7e6, 7e6, 7e6, 7e3, 7e3, 7e3]
+    epochs = np.concatenate((epochs, random_epochs))
+    states = np.concatenate((states, random_states))
+    frames = {"J2000": GCRS, "ITRF": ITRS}
+    with offline_iers():
+        epoch = Time(
+            J2000_JULIAN_DAY, epochs / SECONDS_PER_DAY, format="jd", scale="tt"
+        )
+        position = CartesianRepresentation(
+            states[:, :3].T * u.m,
+            differentials=CartesianDifferential(states[:, 3:].T * u.m / u.s),
+        )
+        transformed = frames[source](position, obstime=epoch).transform_to(
+            frames[target](obstime=epoch)
+        ).cartesian
+        expected = np.concatenate(
+            (
+                transformed.xyz.to_value(u.m).T,
+                transformed.differentials["s"].d_xyz.to_value(u.m / u.s).T,
+            ),
+            axis=1,
+        )
+    actual = bind_frame_conversion_batch(source, target, "astropy")(epochs, states)
+    np.testing.assert_allclose(actual[:, :3], expected[:, :3], atol=1e-3, rtol=0)
+    np.testing.assert_allclose(actual[:, 3:], expected[:, 3:], atol=1e-5, rtol=0)
+
+
+@pytest.mark.parametrize(("source", "target"), [("J2000", "ITRF"), ("ITRF", "J2000")])
+def test_geocentric_stencil_at_iers_boundary_uses_astropy_transform(
+    source: str, target: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import astropy.units as u
+    from astropy.coordinates import (
+        GCRS,
+        ITRS,
+        CartesianDifferential,
+        CartesianRepresentation,
+    )
+    from astropy.time import Time
+
+    from ephem_toolkit.core.backends.astropy import frame_utils as astropy_frames
+    from ephem_toolkit.core.backends.astropy._iers import offline_iers
+    from ephem_toolkit.core.consts import J2000_JULIAN_DAY, SECONDS_PER_DAY
+
+    def unexpected_rotation(*_args):
+        raise AssertionError("out-of-coverage stencil used optimized rotation")
+
+    monkeypatch.setattr(
+        astropy_frames, "_convert_geocentric_states", unexpected_rotation
+    )
+    state = np.array([
+        [7e6, 2e6, -1e6, -1000, 7000, 1300],
+        [-5e6, 4e6, 2e6, -3000, -5000, 3500],
+    ])
+    frames = {"J2000": GCRS, "ITRF": ITRS}
+    with offline_iers() as table:
+        instant = Time(table["MJD"][-1], format="mjd", scale="utc").tt - 0.25 * u.s
+        seconds = float(
+            ((instant.jd1 - J2000_JULIAN_DAY) + instant.jd2) * SECONDS_PER_DAY
+        )
+        epochs = np.array([seconds - 86400, seconds])
+        epoch = Time(
+            J2000_JULIAN_DAY, epochs / SECONDS_PER_DAY, format="jd", scale="tt"
+        )
+        position = CartesianRepresentation(
+            state[:, :3].T * u.m,
+            differentials=CartesianDifferential(state[:, 3:].T * u.m / u.s),
+        )
+        with warnings.catch_warnings(record=True) as expected_warnings:
+            warnings.simplefilter("always")
+            transformed = frames[source](position, obstime=epoch).transform_to(
+                frames[target](obstime=epoch)
+            ).cartesian
+        expected = np.concatenate(
+            (
+                transformed.xyz.to_value(u.m).T,
+                transformed.differentials["s"].d_xyz.to_value(u.m / u.s).T,
+            ),
+            axis=1,
+        )
+    with warnings.catch_warnings(record=True) as actual_warnings:
+        warnings.simplefilter("always")
+        actual = bind_frame_conversion_batch(source, target, "astropy")(
+            epochs, state
+        )
+    np.testing.assert_array_equal(actual, expected)
+    assert [w.category for w in actual_warnings] == [
+        w.category for w in expected_warnings
+    ]
+
+
 def test_frame_batch_validates_shape_and_values() -> None:
     convert = bind_frame_conversion_batch("J2000", "ITRF", "astropy")
     empty = convert(np.empty(0), np.empty((0, 6)))
@@ -384,6 +510,26 @@ def test_vallado_teme_itrf_reference() -> None:
         result = _one(to_teme, epoch, terrestrial)
         inverse_result = _one(to_itrf, epoch, expected)
         restored = _one(to_itrf, epoch, result)
+        inertial = _one(
+            bind_frame_conversion_batch("TEME", "J2000", "astropy"),
+            epoch,
+            expected,
+        )
+        direct_terrestrial = _one(
+            bind_frame_conversion_batch("J2000", "ITRF", "astropy"),
+            epoch,
+            inertial,
+        )
+        direct_inertial = _one(
+            bind_frame_conversion_batch("ITRF", "J2000", "astropy"),
+            epoch,
+            terrestrial,
+        )
+        terrestrial_from_inverse = _one(to_itrf, epoch, _one(
+            bind_frame_conversion_batch("J2000", "TEME", "astropy"),
+            epoch,
+            direct_inertial,
+        ))
     np.testing.assert_allclose(
         result[:3], expected[:3], atol=POSITION_TOLERANCE_M, rtol=0
     )
@@ -408,6 +554,13 @@ def test_vallado_teme_itrf_reference() -> None:
     np.testing.assert_allclose(
         restored[3:], terrestrial[3:], atol=ROUND_TRIP_VELOCITY_TOLERANCE_M_S, rtol=0
     )
+    for candidate in (direct_terrestrial, terrestrial_from_inverse):
+        np.testing.assert_allclose(
+            candidate[:3], terrestrial[:3], atol=POSITION_TOLERANCE_M, rtol=0
+        )
+        np.testing.assert_allclose(
+            candidate[3:], terrestrial[3:], atol=VELOCITY_TOLERANCE_M_S, rtol=0
+        )
 
 
 @pytest.mark.parametrize("method", ["astropy", "tudatpy-iau2006"])

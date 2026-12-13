@@ -152,3 +152,80 @@ same worker computation took approximately 4 ms with TudatPy and 20 ms with
 Astropy under cProfile; it is not an end-to-end GUI measurement. The visible
 render results do not cover other OEMs, longer ranges, other configurations,
 or platforms.
+
+## Full-file Astropy rotation optimization
+
+The Astropy backend now computes geocentric J2000/ITRF rotation batches using
+ERFA's IAU 2006/2000A matrix and a one-second centered frame-velocity
+difference. Other frame pairs retain Astropy's coordinate transformations; a
+stencil crossing IERS coverage uses the original Astropy path. The model,
+offline IERS policy and nominal-epoch coverage checks remain unchanged.
+
+For the following measurements, `.venv-no-tudatpy` contained no TudatPy.
+Automatic selection in the GUI selected Astropy on both the main and derived
+worker threads. On macOS arm64, Python 3.9.6, Astropy 6.0.1, PyERFA 2.0.1.5,
+NumPy 1.26.4, wxPython 4.2.4, Matplotlib 3.9.4 and astropy-iers-data
+`0.2026.3.16.0.53.33`, the full `JPSS-1.oem` had 21,601 rows and SHA-256
+`8e7a82458027650039cf1fa74550273ce9663f7152399f4649131105fc266c60`.
+Each sample used a fresh process. For baseline measurements, the committed
+pre-change frame implementation was substituted lazily at the first backend
+binding; other source, dependencies and settings were unchanged.
+
+```sh
+PYTHONPATH=src .venv-no-tudatpy/bin/python -m scripts.bench_play_oem_backends \
+  tests/data/JPSS-1.oem --backend astropy --range-days 0.5 --verify-worker
+XDG_CONFIG_HOME=/absolute/path/to/empty-config EPHEM_TOOLKIT_BACKEND=auto \
+  PYTHONPATH=src .venv-no-tudatpy/bin/python -m scripts.bench_play_oem \
+  tests/data/JPSS-1.oem --skip-data-benchmarks --gui-range-baseline-probe
+XDG_CONFIG_HOME=/absolute/path/to/empty-config EPHEM_TOOLKIT_BACKEND=auto \
+  PYTHONPATH=src .venv-no-tudatpy/bin/python -m scripts.bench_play_oem \
+  tests/data/JPSS-1.oem --skip-data-benchmarks --gui-post-load-probe
+```
+
+The synchronous headless query used adjacent 12-hour ranges of 721 input
+states each. These three unprofiled samples, in seconds, exclude interpreter
+startup; the first query includes lazy backend initialization:
+
+| Measurement | Before | After |
+|---|---|---|
+| Raw ingestion | 0.504, 0.506, 0.504 | 0.506, 0.508, 0.511 |
+| First Ground Track query | 0.622, 0.567, 0.566 | 0.527, 0.520, 0.522 |
+| Warm backend, uncached query | 0.0887, 0.0910, 0.0911 | 0.0504, 0.0519, 0.0497 |
+
+The warm-query median changed from 0.0910 s to 0.0504 s. Exact-range cache
+hits remained approximately 2 microseconds after the first hit. A separate
+profile of the former implementation attributed 0.079 s of a 0.101 s
+instrumented 721-state query to five `c2i06a` calls in Astropy's generic
+transform. Profiled durations are not comparable to the unprofiled timings.
+An intermediate high-level Astropy position-transform prototype reduced the
+warm query to approximately 0.071–0.073 s in three runs, but post-load GUI
+samples overlapped the baseline. The ERFA implementation was then evaluated.
+The optimized states were checked in both directions against Astropy's
+six-component transformations, including leap boundaries, predicted data and
+the IERS coverage edge, as well as the existing Vallado reference workflow.
+The tests use 1 mm position and 0.00001 m/s velocity comparison tolerances.
+
+The 2D GUI probes requested the same 24-hour interval of 1,441 input rows
+(`836568069.184` to `836654469.184` TT seconds). Results below are
+open-to-data-ready wxAgg draw times, not display-presentation timestamps:
+
+| Opening phase | Before (s) | After (s) |
+|---|---|---|
+| During loading | 1.083, 1.167, 1.128 | 0.804, 0.873, 0.821 |
+| After loading | 0.834, 0.849, 0.845 | 0.783, 0.776, 0.779 |
+
+GUI-observed completion during the open-during-load runs changed from
+2.149, 2.299, 2.365 s to 2.040, 1.963, 1.934 s; the raw parser itself did
+not improve. During-load snapshots had different numbers of rows already
+published, so the GUI comparisons are not perfectly controlled. Load timer
+median gaps were about 10 ms in both sets; worst gaps were 901–1,016 ms
+before and 814–836 ms after. GUI peak RSS was 563–594 MiB before and
+561–563 MiB after during loading, and approximately 610–619 MiB in both
+post-load sets. These limited measurements do not establish general speedups
+or accuracy bounds.
+
+In one instrumented post-load run, the main-thread cursor conversion spent
+0.368 s parsing the IERS table, while a worker conversion spent 0.380 s
+waiting in the serialized IERS context and 0.098 s in the rotation. These
+overlapping durations must not be added. Map construction and drawing also
+remain significant; improving those paths is outside this backend change.
