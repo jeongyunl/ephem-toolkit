@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,15 +14,61 @@ from ephem_toolkit.play_oem import time_range
 from ephem_toolkit.play_oem.oem_data_store import OemDataStore
 from ephem_toolkit.play_oem.streaming_oem import read_oem_into_store
 from scripts.bench_play_oem import (
+    _ground_track_ready,
     _percentile,
     _plot_range_for_coverage,
     _store_memory_diagnostics,
     measure_store_ingest,
     measure_store_session,
     run_batch_size_benchmarks,
+    run_gui_stall_probe,
     run_parser_benchmarks,
     run_vectorization_benchmarks,
 )
+
+
+def test_gui_probe_selects_only_speed_altitude(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("wx")
+    from ephem_toolkit.play_oem import app
+
+    class PlayerCreated(Exception):
+        pass
+
+    def create_player(*args, **kwargs):
+        assert kwargs["data_views"] == ("speed-altitude",)
+        raise PlayerCreated()
+
+    monkeypatch.setattr(app, "PlayerApp", create_player)
+    with pytest.raises(PlayerCreated):
+        run_gui_stall_probe(tmp_path / "input.oem")
+
+
+def test_ground_track_ready_requires_matching_complete_nonempty_query() -> None:
+    coverage = SimpleNamespace(requested_s=(1.0, 2.0), complete=True)
+    query = SimpleNamespace(coverage=coverage, value=[object()])
+    view = SimpleNamespace(
+        _store_track_query=query,
+        _effective_plot_range=(1.0, 2.0),
+        _track_artists=[object()],
+    )
+    assert _ground_track_ready(view, (1.0, 2.0))
+    assert not _ground_track_ready(view, (2.0, 3.0))
+    assert not _ground_track_ready(view, None)
+    coverage.complete = False
+    assert not _ground_track_ready(view, (1.0, 2.0))
+    coverage.complete = True
+    coverage.requested_s = (2.0, 3.0)
+    assert not _ground_track_ready(view, (1.0, 2.0))
+    coverage.requested_s = (1.0, 2.0)
+    query.value = []
+    assert not _ground_track_ready(view, (1.0, 2.0))
+    query.value = [object()]
+    view._track_artists = []
+    assert not _ground_track_ready(view, (1.0, 2.0))
+    view._effective_plot_range = None
+    assert not _ground_track_ready(view, (1.0, 2.0))
 
 
 def test_direct_store_benchmarks_measure_real_session(tmp_path: Path) -> None:

@@ -262,6 +262,39 @@ def test_ground_track_close_resets_playback_state() -> None:
     assert view._store_track_query is None
 
 
+def test_ground_track_starts_query_before_building_map(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = make_store_context(
+        [0.0, 10.0],
+        [
+            np.array([7_000_000.0, 0.0, 0.0, 0.0, 7_500.0, 0.0]),
+            np.array([7_000_000.0, 75_000.0, 0.0, 0.0, 7_500.0, 0.0]),
+        ],
+        TimeUnit.MINUTES,
+    )
+    events: list[str] = []
+    query = StoreQuery(1, 1, 1, (), TimeCoverage((0.0, 10.0), (), False))
+
+    def query_track(
+        _context: StoreViewContext, *, center_longitude_deg: float
+    ) -> StoreQuery[Any]:
+        assert center_longitude_deg == 0.0
+        events.append("query")
+        return query
+
+    view = ground_track.GroundTrackView(cast(Any, None), "Test object")
+    monkeypatch.setattr(StoreViewContext, "ground_track", query_track)
+    monkeypatch.setattr(view, "_build_panel", lambda: events.append("build"))
+    try:
+        view.build_from_store(context)
+        assert events == ["query", "build"]
+        assert view._store_track_query is query
+    finally:
+        view.close()
+        context.store.close()
+
+
 def test_ground_track_store_view_uses_bound_queries_and_point_footprints() -> None:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure

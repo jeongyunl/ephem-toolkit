@@ -339,6 +339,9 @@ class GroundTrackView(RangeLifecycleSupport, DataViewSpecMixin):
         self._store_context = context
         self._effective_plot_range = context.bounds_s
         self._apply_range_lifecycle(context.plot_range, context.coverage)
+        self._store_track_query = context.ground_track(
+            center_longitude_deg=self.center_longitude_deg
+        )
         return self._build_panel()
 
     def update_from_store(self, context: StoreViewContext, /) -> None:
