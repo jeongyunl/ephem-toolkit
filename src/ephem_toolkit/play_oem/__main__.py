@@ -97,7 +97,7 @@ def cli(argv: Sequence[str] | None = None) -> int:
     """Run the CLI entry point and report unexpected errors consistently."""
     from ephem_toolkit.core.cli import run_cli
 
-    return run_cli(main, argv, optional_dependency_extras={"matplotlib": "playback"})
+    return run_cli(main, argv)
 
 
 if __name__ == "__main__":

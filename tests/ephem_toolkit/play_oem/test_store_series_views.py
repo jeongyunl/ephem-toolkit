@@ -33,7 +33,6 @@ from ephem_toolkit.play_oem.views.rtn import RtnDeltaView
 from ephem_toolkit.play_oem.views.speed_altitude import SpeedAltitudeView
 from ephem_toolkit.play_oem.views.state_components import StateComponentsView
 from ephem_toolkit.play_oem.views.trajectory3d.mpl_backend import Trajectory3DView
-from ephem_toolkit.play_oem.views.trajectory3d.vtk_backend import VTKTrajectory3DView
 
 
 def _store_context(
@@ -122,7 +121,6 @@ def test_range_lifecycle_support_unifies_range_and_redraw_state() -> None:
         (RangeProfileView, "range-profile"),
         (GroundStationPassListView, "pass-list"),
         (GroundStationSkyView, "sky-view"),
-        (VTKTrajectory3DView, "trajectory-3d"),
     ),
 )
 def test_registered_views_share_canonical_protocol(view_type, name) -> None:
@@ -132,6 +130,13 @@ def test_registered_views_share_canonical_protocol(view_type, name) -> None:
     validated = validate_data_view_protocol(view)
     assert validated.name == name
     assert callable(validated.consume_cursor_only_update)
+
+
+def test_vtk_view_shares_canonical_protocol() -> None:
+    pytest.importorskip("vtk")
+    from ephem_toolkit.play_oem.views.trajectory3d.vtk_backend import VTKTrajectory3DView
+
+    test_registered_views_share_canonical_protocol(VTKTrajectory3DView, "trajectory-3d")
 
 
 def _assert_store_paths(

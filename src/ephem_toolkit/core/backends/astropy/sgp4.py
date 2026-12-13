@@ -1,4 +1,4 @@
-"""SGP4 ephemeris using the optional sgp4 package and Astropy frames."""
+"""SGP4 ephemeris using the sgp4 package and Astropy frames."""
 
 from __future__ import annotations
 

@@ -418,6 +418,43 @@ raise SystemExit(cli([sys.argv[1], CONFIG_DIR_OPTION, sys.argv[2]]))
     assert 'pip install "ephem-toolkit[playback]"' in result.stderr
 
 
+def test_help_and_non_gui_command_work_without_wx() -> None:
+    script = """
+import importlib.abc
+import sys
+
+class BlockWx(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "wx" or fullname.startswith("wx."):
+            raise ModuleNotFoundError("No module named 'wx'", name=fullname)
+        return None
+
+sys.meta_path.insert(0, BlockWx())
+from ephem_toolkit.play_oem import cli as play_cli
+from ephem_toolkit.slice_oem import cli as slice_cli
+
+try:
+    play_cli(["--help"])
+except SystemExit as exc:
+    assert exc.code == 0
+else:
+    raise AssertionError("Expected help to exit")
+assert slice_cli([sys.argv[1], "--slice", "0:1", "-o", "-"]) == 0
+"""
+    root = Path(__file__).resolve().parents[3]
+    oem_path = root / "tests" / "data" / "ISS_2026-05-20_small.OEM"
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(oem_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=root,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "play-oem" in result.stdout
+    assert "CCSDS_OEM_VERS" in result.stdout
+
+
 @pytest.mark.parametrize(
     ("arguments", "missing_name", "returncode", "expected"),
     [
@@ -465,9 +502,9 @@ raise SystemExit(cli(sys.argv[3:]))
     assert expected in result.stdout + result.stderr
     assert "Traceback" not in result.stderr
     if not arguments and missing_name == "matplotlib":
-        assert 'pip install "ephem-toolkit[playback]"' in result.stderr
+        assert "pip install ephem-toolkit" in result.stderr
     if missing_name == "broken_dependency":
-        assert "ephem-toolkit[playback]" not in result.stderr
+        assert "pip install ephem-toolkit" not in result.stderr
 
 
 def test_cli_loads_oem_and_launches_player(

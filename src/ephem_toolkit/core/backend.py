@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator, Literal, Protocol, overload
 
-from .optional_dependencies import extra_install_command
+from .optional_dependencies import install_command
 
 if TYPE_CHECKING:
     import numpy as np
@@ -214,8 +214,8 @@ def load_backend(capability: str) -> object:
     if missing_sgp4:
         raise BackendError(
             f"No available backend supports {capability}; requested {choice!r}. "
-            "Install the optional SGP4 dependency with "
-            f"{extra_install_command('sgp4')}."
+            "Install the SGP4 dependency with "
+            f"{install_command()}."
         )
     raise BackendError(
         f"No available backend supports {capability}; "

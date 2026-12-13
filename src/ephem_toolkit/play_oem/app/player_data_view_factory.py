@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from typing import TypeVar, Union
 
+from ...core.optional_dependencies import install_command
 from .. import time_range
 from ..views import (
     angular_velocity,
@@ -385,8 +386,8 @@ class PlayerViewFactoryMixin:
             if self._requested_3d_backend == "vtk":
                 raise RuntimeError(
                     "the requested VTK 3D backend is unavailable: "
-                    f"{error}. Install it with "
-                    '`pip install "ephem-toolkit[playback,vtk]"`.'
+                    f"{error}. Check graphics support and install VTK with "
+                    f"{install_command('vtk')}."
                 ) from error
             print(
                 "Warning: VTK 3D backend is unavailable "

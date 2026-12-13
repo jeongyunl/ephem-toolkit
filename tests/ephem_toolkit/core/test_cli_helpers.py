@@ -164,23 +164,23 @@ raise SystemExit(module.cli([sys.argv[3]]))
     else:
         assert result.returncode == 1
         assert "Matplotlib" in result.stderr
-        assert 'pip install "ephem-toolkit[plotting]"' in result.stderr
+        assert "pip install ephem-toolkit" in result.stderr
     assert "Traceback" not in result.stderr
 
 
 @pytest.mark.parametrize(
-    ("module", "distribution", "extra"),
+    ("module", "distribution"),
     [
-        ("matplotlib", "Matplotlib", "plotting"),
-        ("wx", "wxPython", "playback"),
-        ("pyproj", "pyproj", "playback"),
-        ("sgp4", "sgp4", "sgp4"),
-        ("vtk", "VTK", "vtk"),
-        ("vtkmodules", "VTK", "vtk"),
+        ("matplotlib", "Matplotlib"),
+        ("wx", "wxPython"),
+        ("pyproj", "pyproj"),
+        ("sgp4", "sgp4"),
+        ("vtk", "VTK"),
+        ("vtkmodules", "VTK"),
     ],
 )
-def test_run_cli_reports_missing_optional_dependencies(
-    capsys: pytest.CaptureFixture[str], module: str, distribution: str, extra: str
+def test_run_cli_reports_missing_dependencies(
+    capsys: pytest.CaptureFixture[str], module: str, distribution: str
 ) -> None:
     def missing_import(_argv: object) -> None:
         raise ModuleNotFoundError(f"No module named {module!r}", name=module)
@@ -189,7 +189,11 @@ def test_run_cli_reports_missing_optional_dependencies(
     error = capsys.readouterr().err
     assert f"No module named {module!r}" in error
     assert f"Install {distribution}" in error
-    assert f'pip install "ephem-toolkit[{extra}]"' in error
+    command = {
+        "VTK": 'pip install "ephem-toolkit[vtk]"',
+        "wxPython": 'pip install "ephem-toolkit[playback]"',
+    }.get(distribution, "pip install ephem-toolkit")
+    assert command in error
 
 
 @pytest.mark.parametrize(

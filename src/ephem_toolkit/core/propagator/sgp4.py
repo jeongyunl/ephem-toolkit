@@ -13,7 +13,7 @@ from .base import Propagator
 class Sgp4Propagator(Propagator[tle.Tle]):
     """SGP4 propagator built from a NORAD TLE.
 
-    Uses TudatPy when available, or Astropy and the optional ``sgp4`` package.
+    Uses TudatPy when available, or Astropy and the required ``sgp4`` package.
     Both return Earth-centered J2000 states in SI units.
 
     Initial state is a :class:`~ephem_toolkit.core.tle.Tle` object.
