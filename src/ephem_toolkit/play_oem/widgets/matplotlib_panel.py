@@ -176,7 +176,12 @@ class MatplotlibWxAggPanel(wx.Panel):
         self.canvas_inset_dip = canvas_inset_dip
         self.scale_axis_text_on_resize = scale_axis_text_on_resize
         self.scale_markers_on_resize = scale_markers_on_resize
-        self.fit_axis_labels_on_resize = fit_axis_labels_on_resize
+        # A 3D axis projects its labels and tick labels differently as the
+        # camera rotates. Re-fitting subplot margins on every draw makes the
+        # margins chase those moving projections and can fail to converge.
+        self.fit_axis_labels_on_resize = fit_axis_labels_on_resize and not any(
+            getattr(axes, "name", None) == "3d" for axes in figure.axes
+        )
         self._reference_figure_size = (
             figure.get_figwidth(),
             figure.get_figheight(),
