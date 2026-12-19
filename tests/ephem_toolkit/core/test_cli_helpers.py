@@ -192,6 +192,7 @@ def test_run_cli_reports_missing_dependencies(
     command = {
         "VTK": 'pip install "ephem-toolkit[vtk]"',
         "wxPython": 'pip install "ephem-toolkit[playback]"',
+        "sgp4": 'pip install "ephem-toolkit[sgp4]"',
     }.get(distribution, "pip install ephem-toolkit")
     assert command in error
 

@@ -215,7 +215,7 @@ def load_backend(capability: str) -> object:
         raise BackendError(
             f"No available backend supports {capability}; requested {choice!r}. "
             "Install the SGP4 dependency with "
-            f"{install_command()}."
+            f"{install_command('sgp4')}."
         )
     raise BackendError(
         f"No available backend supports {capability}; "

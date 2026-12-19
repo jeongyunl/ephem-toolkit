@@ -426,4 +426,4 @@ def test_cli_backend_overrides_environment(
     )
     assert result.returncode != 0
     assert f"No available backend supports {capability}" in result.stderr
-    assert "pip install ephem-toolkit" in result.stderr
+    assert 'pip install "ephem-toolkit[sgp4]"' in result.stderr

@@ -24,5 +24,9 @@ def optional_dependency_error(error: ModuleNotFoundError) -> str | None:
     if error.name is None or error.name not in _DISTRIBUTIONS:
         return None
     distribution = _DISTRIBUTIONS[error.name]
-    extra = {"VTK": "vtk", "wxPython": "playback"}.get(distribution)
+    extra = {
+        "VTK": "vtk",
+        "wxPython": "playback",
+        "sgp4": "sgp4",
+    }.get(distribution)
     return f"{error}. Install {distribution} with {install_command(extra)}."
