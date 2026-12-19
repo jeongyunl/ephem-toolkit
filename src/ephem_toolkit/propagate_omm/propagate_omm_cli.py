@@ -10,6 +10,7 @@ import argparse
 
 import ephem_toolkit.core.cli as cli
 import ephem_toolkit.core.time_utils as time_utils
+from ephem_toolkit.core.backend import Backend
 
 DEFAULT_PROPAGATION_DURATION_S: float = time_utils.SECONDS_PER_DAY
 """Default propagation duration in seconds (1 day)."""
@@ -22,6 +23,7 @@ class PropagateOmmArgs(argparse.Namespace):
     """Typed argument namespace for the OMM/TLE propagation CLI."""
 
     input_file: str
+    backend: Backend | None
     """Input file path for OMM or TLE, or '-' for stdin."""
     is_tle: bool
     duration_s: float
@@ -59,6 +61,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "  cat satellite.omm | propagate-omm - -o - --data-only"
         ),
     )
+    cli.add_backend_argument(cli_parser)
     cli_parser.add_argument(
         "input_file",
         metavar="<tle_file|omm_file|->",

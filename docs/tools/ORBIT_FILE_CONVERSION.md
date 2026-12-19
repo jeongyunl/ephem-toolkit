@@ -64,8 +64,8 @@ COMMENT EPHEMERIS_FIT: span=<duration>; samples=<count>; position_rms=<value>; v
 
 `propagate-omm` dispatches SGP4 and DSST where supported. Other declared
 non-TLE theories use the explicitly labeled two-body Kepler fallback; the
-fallback does not make the result a theory-specific propagation. No additional
-OMM propagator integrations are planned in the current scope.
+fallback does not make the result a theory-specific propagation. There is no
+additional OMM propagator integration in the current scope.
 
 `propagate-orbit` uses the OPM Cartesian state and the selected numerical
 force/gravity/integrator configuration. Its full option set is authoritative;
@@ -115,7 +115,7 @@ models, integrator, step size, spacecraft parameters, and output sampling.
 
 Use `propagate-tle input.tle -d 6h -s 5m -o output.oem`, or use the equivalent
 `propagate-omm input.tle --tle ...` path. Both produce an SGP4 Cartesian
-history. TudatPy converts its TEME SGP4 solution to J2000; the generated OEM
+history. The selected provider converts its TEME SGP4 solution to J2000; the generated OEM
 uses `REF_FRAME=EME2000` and `TIME_SYSTEM=UTC`. EME2000 is treated as equivalent
 to J2000 under this toolkit's inertial-frame convention.
 

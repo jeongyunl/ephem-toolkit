@@ -79,8 +79,7 @@ flowchart TD
         HISTORIES["2D history classes<br/>state_components, speed_altitude,<br/>rtn, angular_velocity,<br/>direction_change, distance"]
         TRAJECTORY["3D Orbit<br/>bounded raw display path"]
         TRACK_VIEW["Ground Track"]
-        STATION_VIEWS["Station Status,<br/>profiles, Pass List, Sky View"]
-        PASS_TRACK["Pass Ground Track"]
+        STATION_VIEWS["Provider-backed station profiles,<br/>Pass List, Sky View"]
         CURRENT_METRICS["Current station metrics"]
         MARKER["Ground Track playback marker"]
     end
@@ -106,13 +105,11 @@ flowchart TD
     SERIES --> HISTORIES
     GROUND_TRACK --> TRACK_VIEW
     MARKER --> TRACK_VIEW
-    GROUND_TRACK --> PASS_TRACK
     ACCESS --> STATION_VIEWS
-    ACCESS -->|"selected access interval"| PASS_TRACK
     FOOTPRINT --> TRACK_VIEW
     CURRENT_METRICS --> STATION_VIEWS
 
     classDef store fill:#e8f1ff,stroke:#2463a6,stroke-width:2px
     classDef view fill:#f4f4f4,stroke:#666
     class RAW,POLICY,FIXED_STATE,CONVERT,SERIES,EARTH_FIXED,GROUND_TRACK,ACCESS,FOOTPRINT,SCHEDULER store
-    class HISTORIES,TRAJECTORY,TRACK_VIEW,STATION_VIEWS,PASS_TRACK,CURRENT_METRICS,MARKER view
+    class HISTORIES,TRAJECTORY,TRACK_VIEW,STATION_VIEWS,CURRENT_METRICS,MARKER view

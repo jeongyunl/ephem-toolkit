@@ -59,7 +59,6 @@ flowchart LR
     Policy --> Context["StoreViewContext"]
     Context --> Series["Scalar-series plots"]
     Context --> Raw["State Components"]
-    Context --> Station["Ground Station Access and profiles"]
     App --> Playback["Playback clock and slider snapping"]
 ```
 
@@ -79,7 +78,8 @@ When UTC half-second alignment is enabled:
 When alignment is disabled, the same bounded interpolation and gap handling apply, but the grid
 spans the visible range without anchoring to UTC half-seconds.
 
-Ground-station profiles use the resampled values for display. Pass intervals, crossing times,
+Provider-backed Ground Station profiles use station-access samples clipped to
+the plot range, rather than this display sampler. Pass intervals, crossing times,
 and other calculated event times retain their computed timestamps.
 
 ## Runtime consumers
@@ -89,8 +89,7 @@ and other calculated event times retain their computed timestamps.
 | RTN, Angular Velocity, Direction Change, Geocentric Distance | Shared bounded sampler through `StoreViewContext.series_groups()`. |
 | Speed / Altitude | Shared series policy with its existing point limit. |
 | State Components | Shared policy samples raw-state columns by source segment. |
-| Ground Station Access | Shared policy samples time-based elevation display curves. |
-| Ground-station profiles | Shared policy samples profile display values; calculated access events keep their timestamps. |
+| Ground-station profiles | Providers clip station-access samples to the plot range; calculated access events keep their timestamps. |
 | Ground Track and 3D Orbit | Do not use time-series sampling; their plotted paths are spatial coordinates. |
 | Playback clock and timeline slider | Continue using the UTC half-second snap function through separate controls. |
 

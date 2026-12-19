@@ -221,6 +221,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     """Parse CLI arguments and dispatch to the appropriate conversion mode."""
     cli_parser = build_arg_parser()
     cli_args: OemToOpmArgs = parse_arguments(cli_parser, argv)
+    from ephem_toolkit.core.cli import backend_context
+
+    with backend_context(cli_args.backend):
+        _run(cli_args)
+
+
+def _run(cli_args: OemToOpmArgs) -> None:
     show_progress = cli_args.verbose or cli_args.debug
     debug_message(cli_args.debug, f"parsed arguments: {vars(cli_args)}")
 

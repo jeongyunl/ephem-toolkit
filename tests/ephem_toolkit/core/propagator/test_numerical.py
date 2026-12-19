@@ -11,12 +11,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from ephem_toolkit.core.backend import BackendError, use_backend
 from ephem_toolkit.core.propagator.numerical import (
     DEFAULT_INTEGRATOR_METHOD,
     SUPPORTED_INTEGRATOR_METHODS,
     NumericalInitialState,
-    NumericalPropagator,
     NumericalPropagatorConfig,
+    create_numerical_propagator,
 )
 
 # ===================================================================
@@ -175,15 +176,20 @@ def test_numerical_propagator_get_initial_epoch_s() -> None:
     """get_initial_epoch_s returns initial_state.epoch_s."""
     config = make_config()
     initial_state = make_initial_state(epoch_s=5000.0)
-    prop = NumericalPropagator(config=config, initial_state=initial_state)
+    prop = create_numerical_propagator(config=config, initial_state=initial_state)
     assert prop.get_initial_epoch_s() == 5000.0
+
+
+def test_numerical_propagator_rejects_unsupported_backend() -> None:
+    with use_backend("astropy"), pytest.raises(BackendError, match="numerical"):
+        create_numerical_propagator(make_config(), make_initial_state())
 
 
 def test_numerical_propagator_reference_epoch_at_construction() -> None:
     """reference_epoch_s equals initial epoch immediately after construction."""
     config = make_config()
     initial_state = make_initial_state(epoch_s=5000.0)
-    prop = NumericalPropagator(config=config, initial_state=initial_state)
+    prop = create_numerical_propagator(config=config, initial_state=initial_state)
     assert prop.reference_epoch_s == 5000.0
 
 
@@ -191,7 +197,7 @@ def test_numerical_propagator_initial_epoch_fixed_after_set_initial_state() -> N
     """get_initial_epoch_s does not change after set_initial_state with new epoch."""
     config = make_config()
     initial_state = make_initial_state(epoch_s=1000.0)
-    prop = NumericalPropagator(config=config, initial_state=initial_state)
+    prop = create_numerical_propagator(config=config, initial_state=initial_state)
 
     new_state = make_initial_state(epoch_s=9999.0)
     prop.set_initial_state(new_state)
@@ -205,27 +211,24 @@ def test_numerical_propagator_stores_config() -> None:
     """NumericalPropagator stores config correctly."""
     config = make_config(satellite_name="MySat", satellite_mass_kg=50.0)
     initial_state = make_initial_state()
-    prop = NumericalPropagator(config=config, initial_state=initial_state)
+    prop = create_numerical_propagator(config=config, initial_state=initial_state)
     assert prop._config.satellite_name == "MySat"
     assert prop._config.satellite_mass_kg == 50.0
 
 
 def test_numerical_propagator_stores_dependent_variable_metadata() -> None:
-    """Dependent-variable dictionary and save settings are retained on the instance."""
+    """Dependent-variable samples are unavailable before a run."""
     config = make_config()
     initial_state = make_initial_state()
-    prop = NumericalPropagator(config=config, initial_state=initial_state)
-    assert prop._dependent_variable_dictionary is None
-    assert prop._dependent_variable_save_settings is not None
-    assert prop.dependent_variable_dictionary is None
-    assert prop.dependent_variable_save_settings is not None
+    prop = create_numerical_propagator(config=config, initial_state=initial_state)
+    assert prop.dependent_variables is None
 
 
 def test_numerical_propagator_state_history_aliases_internal_list() -> None:
     """state_history exposes the stored list directly for the current contract."""
     config = make_config()
     initial_state = make_initial_state()
-    prop = NumericalPropagator(config=config, initial_state=initial_state)
+    prop = create_numerical_propagator(config=config, initial_state=initial_state)
 
     sample_state = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], dtype=float)
     prop._state_history = [(10.0, sample_state)]
@@ -250,5 +253,5 @@ def test_numerical_propagator_initial_state_set_flag() -> None:
     """_initial_state_set is True after construction."""
     config = make_config()
     initial_state = make_initial_state()
-    prop = NumericalPropagator(config=config, initial_state=initial_state)
+    prop = create_numerical_propagator(config=config, initial_state=initial_state)
     assert prop._initial_state_set is True

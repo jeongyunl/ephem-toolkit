@@ -51,10 +51,9 @@ and the default plot range follows playback. Saved settings override those defau
    - **3D Orbit** through read-only raw position/time/segment views for the bounded display
      path, and `state_at` for the moving marker and tail.
    - **Ground Track** through range- and margin-bounded Earth-fixed positions, converted to WGS-84 coordinates.
-   - **Station Status, profiles, Pass List, and Sky View** through shared
+   - **Station profiles, Pass List, and Sky View** through shared
      per-station profile and access-interval tiers.
-   - **Pass Ground Track** through the selected pass interval and the shared Ground Track
-     tier. Footprints and current station metrics are point queries at playback time.
+     Footprints and current station metrics are point queries at playback time.
 
    Queries can return partial coverage while loading. The store memoizes requested derived
    chunks and ranges, applies its bounded eviction policy, and recomputes evicted data when

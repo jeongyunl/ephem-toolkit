@@ -105,7 +105,7 @@ plot-dependent-variables -d 30m dep_vars.csv
 
 ```bash
 propagate-orbit \
-	-d 6h --dep-vars dep_vars.csv \
+	-d 6h --dep-vars dep_vars.csv -o propagated.oem \
 	input.opm
 plot-dependent-variables dep_vars.csv
 ```
@@ -122,10 +122,10 @@ The command creates plots for the dependent-variable histories using Matplotlib.
 
 ## Requirements
 
-Install the optional plotting dependencies before using the command:
+Install the package and its dependencies before using the command:
 
 ```bash
-pip install -e '.[plotting]'
+pip install -e .
 ```
 
 The input CSV must use the format produced by the propagation workflow.

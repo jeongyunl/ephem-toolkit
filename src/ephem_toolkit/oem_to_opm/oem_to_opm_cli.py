@@ -14,6 +14,7 @@ from typing import Sequence
 import ephem_toolkit.core.cli as cli
 import ephem_toolkit.core.consts as consts
 import ephem_toolkit.core.time_utils as time_utils
+from ephem_toolkit.core.backend import Backend
 from ephem_toolkit.propagate_orbit.constants import (
     DEFAULT_CUBESAT_AVERAGE_PROJECTION_AREA_M2,
     DEFAULT_SATELLITE_DRAG_COEFFICIENT,
@@ -29,6 +30,7 @@ class OemToOpmArgs(argparse.Namespace):
     """Typed argument namespace for the OEM-to-OPM CLI."""
 
     input_oem: str
+    backend: Backend | None
     """Input OEM path or '-' for stdin."""
     output_opm: str
     """Output OPM path or '-' for stdout."""
@@ -346,6 +348,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Supplementary input provenance report.",
     )
 
+    cli.add_backend_argument(cli_parser)
     return cli_parser
 
 

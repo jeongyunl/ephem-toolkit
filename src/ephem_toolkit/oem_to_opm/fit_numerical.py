@@ -657,7 +657,7 @@ def make_numerical_propagator_factory(
     """
     from ephem_toolkit.core.propagator.numerical import (
         NumericalInitialState,
-        NumericalPropagator,
+        create_numerical_propagator,
     )
 
     propagator = None
@@ -669,7 +669,7 @@ def make_numerical_propagator_factory(
             epoch_s=initial_epoch_s,
         )
         if propagator is None:
-            propagator = NumericalPropagator(config, state)
+            propagator = create_numerical_propagator(config, state)
         else:
             # Keep the environment and force model, but reset the trial state
             # and propagation history for every optimizer evaluation.

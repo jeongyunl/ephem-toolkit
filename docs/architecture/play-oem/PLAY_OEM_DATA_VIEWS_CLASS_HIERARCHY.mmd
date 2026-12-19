@@ -59,6 +59,8 @@ classDiagram
         +absolute_time_from_axis(value)
     }
 
+    class TimeSeriesDataView
+
     class OrbitTimeSeriesView {
         +present_figure()
         +update_from_store(context)
@@ -89,9 +91,19 @@ classDiagram
     class GroundStationAnalysisMixin
     class StoreStationViewSupport
     class GroundStationPassesView
-    class GroundStationView
-    class GroundStationPanelRenderer
-    class GroundStationProfileRendererBase
+    class GenericTimeSeriesView
+    class TimeSeriesDataProvider {
+        <<Protocol>>
+        +snapshot(start_s, end_s, coverage)
+        +status(time_s)
+        +close()
+    }
+    class ElevationProfileView
+    class AzimuthProfileView
+    class RangeProfileView
+    class ElevationProfileDataProvider
+    class AzimuthProfileDataProvider
+    class RangeProfileDataProvider
     class GroundStationPassListView
     class GroundStationSkyView
 
@@ -104,13 +116,14 @@ classDiagram
 
     DataView <|.. OrbitTimeSeriesView
     DataView <|.. GroundTrackView
-    DataView <|.. GroundStationView
+    DataView <|.. GenericTimeSeriesView
     DataView <|.. GroundStationPassesView
     RangeLifecycleSupport <|-- TimeRangeSupport
     TimeRangeSupport <|-- StoreSeriesPlotView
     StoreSeriesPlotView <|-- StoreTimeSeriesView
-    StoreTimeSeriesView <|-- OrbitTimeSeriesView
-    TimeSeriesWxPanelMixin <|-- OrbitTimeSeriesView
+    StoreTimeSeriesView <|-- TimeSeriesDataView
+    TimeSeriesWxPanelMixin <|-- TimeSeriesDataView
+    TimeSeriesDataView <|-- OrbitTimeSeriesView
     DataViewSpecMixin <|-- OrbitTimeSeriesView
 
     OrbitTimeSeriesView <|-- SpeedAltitudeView
@@ -123,16 +136,18 @@ classDiagram
     StoreStationViewSupport <|-- GroundStationAnalysisMixin
     StoreStationViewSupport <|-- GroundStationPassesView
     RangeLifecycleSupport <|-- GroundStationPassesView
-    GroundStationAnalysisMixin <|-- GroundStationView
-    GroundStationView *-- GroundStationPanelRenderer : delegates presentation
-    GroundStationPanelRenderer <|.. GroundStationProfileRendererBase
-    GroundStationAnalysisMixin <|-- GroundStationProfileRendererBase
-    TimeSeriesWxPanelMixin <|-- GroundStationProfileRendererBase
-    StoreTimeSeriesView <|-- GroundStationProfileRendererBase
-    GroundStationProfileRendererBase <|-- ElevationProfileRenderer
-    GroundStationProfileRendererBase <|-- AzimuthProfileRenderer
-    GroundStationProfileRendererBase <|-- RangeProfileRenderer
-    GroundStationView *-- GroundStationProfileRendererBase : creates renderer
+    RangeLifecycleSupport <|-- GenericTimeSeriesView
+    TimeSeriesWxPanelMixin <|-- GenericTimeSeriesView
+    GenericTimeSeriesView <|-- ElevationProfileView
+    GenericTimeSeriesView <|-- AzimuthProfileView
+    GenericTimeSeriesView <|-- RangeProfileView
+    GenericTimeSeriesView --> TimeSeriesDataProvider : queries
+    TimeSeriesDataProvider <|.. ElevationProfileDataProvider
+    TimeSeriesDataProvider <|.. AzimuthProfileDataProvider
+    TimeSeriesDataProvider <|.. RangeProfileDataProvider
+    ElevationProfileView *-- ElevationProfileDataProvider
+    AzimuthProfileView *-- AzimuthProfileDataProvider
+    RangeProfileView *-- RangeProfileDataProvider
     GroundStationPassesView <|-- GroundStationPassListView
     DataViewSpecMixin <|-- GroundStationPassListView
     DataViewSpecMixin <|-- GroundStationSkyView

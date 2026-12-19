@@ -1,10 +1,10 @@
 # ephem-toolkit
 
-Command-line tools for processing, converting, propagating, comparing, and visualizing OEM, OPM, OMM, and TLE ephemeris data with TudatPy and Tudat.
+Command-line tools for processing, converting, propagating, comparing, and visualizing OEM, OPM, OMM, and TLE ephemeris data.
 
 ## Overview
 
-This project provides a practical toolkit for working with ephemerides and related astrodynamics data. Built on top of [TudatPy](https://docs.tudat.space/en/latest/) and [Tudat](https://docs.tudat.space/), it includes command-line tools and an interactive OEM player for ingesting, transforming, comparing, propagating, and visualizing CCSDS OEM, OPM, OMM, and TLE data.
+This project provides a practical toolkit for working with ephemerides and related astrodynamics data. Its command-line tools and interactive OEM player support many workflows with Astropy and jplephem without TudatPy. When available, [TudatPy](https://docs.tudat.space/en/latest/) is preferred automatically; numerical propagation requires it.
 
 The toolkit supports workflows for working with ephemeris products: parse OEM, OMM, and TLE inputs, fit or convert mean elements, propagate trajectories, compare results, and visualize dependent variables and orbit differences.
 
@@ -35,6 +35,7 @@ flowchart LR
     diff_oem(["diff-oem"])
     slice_oem(["slice-oem"])
     xform_oem(["xform-oem"])
+    play_oem(["play-oem"])
 
     fmt_oem --> oem_to_omm
     oem_to_omm --> fmt_omm
@@ -66,6 +67,8 @@ flowchart LR
     slice_oem -->|"OEM output"| fmt_oem
     slice_oem -->|"--data-only"| fmt_raw_states
     slice_oem -->|"Cartesian-only single-state OPM"| fmt_opm
+
+    fmt_oem -->|"interactive playback and views"| play_oem
 
     fmt_oem -->|"source frame + target frame"| xform_oem
     xform_oem -->|"converted OEM"| fmt_oem
@@ -178,6 +181,39 @@ flowchart LR
 
 
 TudatPy-dependent workflows require TudatPy and its transitive dependencies through an external installation method.
+
+### Computation backends
+
+Time and frame implementations are selected from separate TudatPy and Astropy
+modules. Automatic selection prefers TudatPy when it supports the requested
+capability. Set `EPHEM_TOOLKIT_BACKEND=auto`, `tudatpy`, or `astropy`, or use
+the toolkit configuration file `ephem-toolkit/ephem-toolkit.toml` in
+`XDG_CONFIG_HOME` (default: `~/.config`):
+
+```toml
+[backend]
+default = "astropy"
+```
+
+For Python, use `ephem_toolkit.core.backend.use_backend` to select a backend
+within a context, then bind the needed module or frame converter once.
+`--backend` overrides these defaults for `xform-oem`, `tle-info`,
+`propagate-omm`, `propagate-tle`, `propagate-orbit`, and the OEM/OMM/TLE
+fitting commands.
+Frame conversion can explicitly use TudatPy+SPICE, TudatPy+IAU 2006, or
+Astropy; Astropy uses locally installed IERS data. `xform-oem --frame-method`
+selects the method, with `auto` using the configured backend and TudatPy's IAU
+2006 model when TudatPy is selected. Legacy ITRF1993 input labels normalize to
+ITRF. Without TudatPy, the included SGP4 provider uses WGS-72 SGP4 and Astropy
+for TEME-to-J2000 conversion. Its epochs
+must be covered by the locally installed IERS data; UTC leap-second instants
+are rejected because SGP4's UTC Julian-date convention cannot represent them
+unambiguously. Numerical propagation remains Tudat-only. `LocalSpk` reads direct
+type-2 J2000 SPK segments from a local
+file without changing the SPICE kernel pool; it does not resolve multi-segment
+chains or replace arbitrary SPICE kernels.
+See the [backend plan](docs/development/ASTROPY_JPLEPHEM_BACKEND_PLAN.md)
+for the remaining integration work and limitations.
 
 ### OEM Utilities
 
@@ -292,19 +328,21 @@ pyproject.toml              Project configuration and dependencies
 ### Requirements
 
 - Python 3.9 or newer
-- The package's required dependencies are installed with the project: Astropy, Astroquery, Colorama, NumPy, Pandas, and Tabulate.
-- Install the optional `plotting` extra to use the plotting commands, which requires Matplotlib:
-  ```bash
-  pip install ".[plotting]"
-  ```
-- Install the optional `playback` extra to run `play-oem` (wxPython, Matplotlib, and pyproj). Add the separate `vtk` extra for the optional VTK 3D backend:
-  ```bash
-  pip install ".[playback]"
-  pip install ".[playback,vtk]"
-  ```
+- Required dependencies installed with the project include Astropy, Astroquery,
+  Colorama, jplephem, Matplotlib, NumPy, Pandas, PyERFA, pyproj, sgp4, Tabulate,
+  and TOMLI on Python 3.10 and earlier.
+- Play-OEM requires wxPython, available with `pip install ".[playback]"`.
+  Its VTK 3D backend is optional; install both extras with
+  `pip install ".[playback,vtk]"`. Without VTK, automatic backend selection
+  falls back to Matplotlib.
+- wxPython and VTK availability and GUI build requirements vary by platform and
+  Python version. Neither is required for a standard installation.
+- The command-line error handler reports missing registered top-level modules
+  with installation guidance. Missing internal submodules and unrelated import
+  errors retain their original diagnostics.
 - Numerical propagation and some orbit-fitting workflows require [TudatPy](https://docs.tudat.space/en/latest/), which is not installed as a package dependency and must be installed separately using the TudatPy installation instructions.
 
-To install the package without the plotting extra:
+To install the package and its required dependencies:
 
 ```bash
 pip install .

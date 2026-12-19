@@ -4,22 +4,22 @@ The `download-tle` utility downloads TLE or OMM data for one or more satellites 
 
 ## Overview
 
-- Request data by repeating `--satellite-id`.
+- Supply one or more satellite international designators as positional arguments.
 - Select a CelesTrak output format with `--format`.
 - Write the downloaded response using the command's normal output handling.
 
 ## Synopsis
 
 ```bash
-download-tle --satellite-id <id> [OPTIONS]
-download-tle --satellite-id <id> --satellite-id <id> --format omm
+download-tle <id> [<id> ...] [OPTIONS]
+download-tle 1998-067A 2019-050A --format omm
 ```
 
 ## Options
 
 | Option | Description |
 |--------|-------------|
-| `--satellite-id <id>` | Satellite international designator. Repeat for multiple satellites. |
+| `<id>` | One or more satellite international designators. |
 | `--format <format>` | Output format. Defaults to `tle`. |
 | `-h`, `--help` | Show the help message and exit. |
 
@@ -29,7 +29,7 @@ Supported format values are `tle`, `3le`, `2le`, `xml`, `kvn`, `omm`, `json`, `j
 
 - Downloads TLE or OMM data from CelesTrak for each requested satellite.
 - Retrieves the satellite name from CelesTrak for use in the output filename.
-- Supports multiple satellite IDs by repeating `--satellite-id`.
+- Supports multiple satellite IDs as positional arguments.
 - Supports the output formats listed above.
 - Saves each result in the current working directory using the satellite name and international designator.
 
@@ -44,7 +44,7 @@ Output filenames use the following pattern:
 For example, an ISS TLE download may be saved as:
 
 ```text
-ISS_(ZARYA)_1998-067A.tle
+ISS-ZARYA_1998-067A.tle
 ```
 
 The filename extension is selected from the requested format. The command prints the selected format, satellite name, and saved filename as it processes each request.
@@ -52,10 +52,10 @@ The filename extension is selected from the requested format. The command prints
 ## Examples
 
 ```bash
-download-tle --satellite-id 1998-067A
-download-tle --satellite-id 1998-067A --satellite-id 2019-050A
-download-tle --satellite-id 1998-067A --format omm
-download-tle --satellite-id 1998-067A --format json
+download-tle 1998-067A
+download-tle 1998-067A 2019-050A
+download-tle 1998-067A --format omm
+download-tle 1998-067A --format json
 ```
 
 ## Usage
@@ -63,22 +63,22 @@ download-tle --satellite-id 1998-067A --format json
 **Download TLE data for the ISS:**
 
 ```bash
-download-tle --satellite-id 1998-067A
+download-tle 1998-067A
 ```
 
 **Download data for multiple satellites:**
 
 ```bash
 download-tle \
-	--satellite-id 1998-067A \
-	--satellite-id 2019-050A \
-	--satellite-id 2023-100G
+	1998-067A \
+	2019-050A \
+	2023-100G
 ```
 
 **Download OMM data:**
 
 ```bash
-download-tle --format omm --satellite-id 1998-067A
+download-tle --format omm 1998-067A
 ```
 
 **Show help:**

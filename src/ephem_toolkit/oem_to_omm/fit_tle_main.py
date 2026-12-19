@@ -31,7 +31,6 @@ import ephem_toolkit.core.consts as consts
 import ephem_toolkit.core.time_utils as time_utils
 import ephem_toolkit.core.tle as tle
 import ephem_toolkit.core.convert_tle as convert_tle
-import ephem_toolkit.core.spice_utils as spice_utils
 from ephem_toolkit.core.propagator.sgp4 import Sgp4Propagator
 from . import fit_common
 from .fit_tle import estimation
@@ -127,25 +126,6 @@ def _sgp4_mean_motion_rev_per_day(semi_major_axis_m: float) -> float:
     n_rev_per_day: float = n_rad_per_min * MINUTES_PER_DAY / TWO_PI
 
     return n_rev_per_day
-
-
-# ===================================================================
-# TudatPy
-# ===================================================================
-
-
-def _load_spice_kernels() -> None:
-    """Load SPICE kernels required for time conversion."""
-    spice_kernel_files = [
-        "naif0012.tls",  # LEAPSECONDS KERNEL FILE
-        "pck00011.tpc",  # PLANETARY CONSTANTS KERNEL FILE: orientation and size/shape data for natural bodies(Sun, planets, asteroids, etc)
-    ]
-
-    for kernel_file in spice_kernel_files:
-        spice_utils.load_kernel(kernel_file)
-
-
-_load_spice_kernels()
 
 
 def fit_tle(

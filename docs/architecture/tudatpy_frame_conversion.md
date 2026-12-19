@@ -1,9 +1,10 @@
 # TudatPy frame-conversion API notes
 
-The command-line frame-conversion entry point is `xform-oem`. It calls
-`core.frame_utils.convert_frame`, which normalizes equivalent inertial frame
-names and applies the appropriate TudatPy transformation for each supported
-source and target pair.
+The command-line frame-conversion entry point is `xform-oem`. It binds
+`core.frame_utils.bind_frame_conversion_batch` once per source/target pair and
+explicitly selects `tudatpy-spice`, `tudatpy-iau2006`, or `astropy`. With
+`auto`, the configured backend is selected; TudatPy uses IAU 2006 by default.
+Legacy ITRF1993 inputs normalize to the public `ITRF` frame name.
 
 See [XFORM_OEM.md](../tools/XFORM_OEM.md) for complete command-line usage.
 
@@ -21,14 +22,14 @@ The implementation uses:
   `compute_rotation_matrix_derivative_between_frames` as the SPICE fallback
 
 The state transformation includes the velocity contribution from the
-time-dependent rotation. `core.frame_utils.convert_frame` accepts states in
+time-dependent rotation. The bound converter accepts batches of states in
 metres and metres per second; `xform-oem` handles conversion to and from OEM
 km and km/s.
 
 ## Earth rotation models
 
-`convert_frame()` uses the following TudatPy rotation models for Earth-fixed
-transformations:
+The method selector chooses between the following rotation models for
+Earth-fixed transformations:
 
 - `tudat_spice_rotation_model()`: a SPICE model between `J2000` and `ITRF93`
 - `tudat_iau2006_rotation_model()`: an IAU 2006 GCRS-to-ITRS model exposed by
@@ -90,14 +91,14 @@ velocity for a time-dependent Earth-fixed frame.
 
 ### Dispatch and epoch handling
 
-`convert_frame()` normalizes `EME2000`, `ICRF`, and `GCRF` to its canonical
+The TudatPy backend normalizes `EME2000`, `ICRF`, and `GCRF` to its canonical
 `J2000` path. `TEME` is first converted to or from `J2000` using TudatPy's
-TEME helper, and conversions between `ITRF93` and `ITRF` pass through the
-canonical inertial path:
+TEME helper. The selected rotation model maps the public `ITRF` frame to its
+Earth-fixed realization:
 
 ```text
-TEME <-> J2000 <-> ITRF93
-                  <-> ITRF
+TEME <-> J2000 <-> ITRF
+              SPICE / IAU 2006
 ```
 
 Each state is evaluated at its own epoch. The dispatcher accepts epochs named
@@ -107,14 +108,12 @@ State vectors are expected in metres and metres per second at this layer; the
 OEM command-line adapter handles conversion to and from its kilometre-based
 units.
 
-The conversion code loads the required SPICE kernels on first use and caches
-both the kernel-load state and each rotation model for the lifetime of the
-Python process. The cache is module-global, so separate calls to
-`convert_frame()` reuse the already-created model.
+The TudatPy frame plugin loads its required SPICE kernels when that plugin is
+imported, after backend selection. It creates rotation models lazily and
+caches them at module scope, so bound converters reuse the models.
 
 ## Related API notes
 
 The lower-level helpers also expose TEME/J2000 conversion functions and TudatPy
 rotation-model operations such as inertial-to-body-fixed and body-fixed-to-
-inertial rotation. See `core/frame_utils.py` for the supported frame enum and
-conversion dispatch.
+inertial rotation. See `core/frame_utils.py` for the supported frame enum and bound conversion API.

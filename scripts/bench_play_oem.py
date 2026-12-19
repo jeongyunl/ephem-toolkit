@@ -9,8 +9,9 @@ import statistics
 import sys
 import time
 from pathlib import Path
-from threading import Event
+from threading import Event, current_thread
 from typing import Callable, Optional, Sequence
+from unittest.mock import patch
 
 import numpy as np
 
@@ -472,7 +473,7 @@ def run_vectorization_benchmarks(
         latitude_rad=np.linspace(-1.0, 1.0, row_count),
         longitude_rad=np.linspace(-np.pi + 0.001, np.pi - 0.001, row_count),
         segment_ids=np.zeros(row_count, dtype=np.int64),
-        source_frame="ITRF1993",
+        source_frame="ITRF",
     )
     split_ground_track_runs(ground_track_coordinates, 0.0)
     _print_measurement(
@@ -492,7 +493,7 @@ def run_vectorization_benchmarks(
     fixed_epochs = raw[:, 0].copy()
     states_to_itrf_m_batch(
         fixed_states,
-        "ITRF1993",
+        "ITRF",
         fixed_epochs,
     )
     _print_measurement(
@@ -500,7 +501,7 @@ def run_vectorization_benchmarks(
         _measure(
             lambda: states_to_itrf_m_batch(
                 fixed_states,
-                "ITRF1993",
+                "ITRF",
                 fixed_epochs,
             ),
             repeats,
@@ -519,7 +520,7 @@ def run_vectorization_benchmarks(
         (),
         (
             ("CENTER_NAME", "EARTH"),
-            ("REF_FRAME", "ITRF1993"),
+            ("REF_FRAME", "ITRF"),
         ),
     )
     polynomial_store.set_interpolation(InterpolationPolicy("lagrange", 5))
@@ -706,12 +707,33 @@ def run_data_benchmarks(source: Path, repeats: int, range_days: float) -> None:
         )
 
 
+def _ground_track_ready(
+    view: object, expected_bounds: tuple[float, float] | None
+) -> bool:
+    query = getattr(view, "_store_track_query", None)
+    bounds = getattr(view, "_effective_plot_range", None)
+    return bool(
+        bounds is not None
+        and bounds == expected_bounds
+        and query is not None
+        and query.coverage.requested_s == bounds
+        and query.coverage.complete
+        and query.value
+        and getattr(view, "_track_artists", None)
+    )
+
+
 def run_gui_stall_probe(
-    source: Path, *, range_probe: bool = False, drive_ranges: bool = True
+    source: Path,
+    *,
+    range_probe: bool = False,
+    drive_ranges: bool = True,
+    open_after_load: bool = False,
 ) -> None:
     """Measure wx load responsiveness, optionally changing Ground Track ranges."""
     import wx
 
+    from ephem_toolkit.core import frame_utils
     from ephem_toolkit.play_oem import playback_data
     from ephem_toolkit.play_oem.app import PlayerApp
 
@@ -725,6 +747,7 @@ def run_gui_stall_probe(
         initial_data.frame_context,
         dashboard_context=initial_data.dashboard_context,
         metadata_details=initial_data.metadata_details,
+        data_views=("speed-altitude",),
         initial_file_path=str(source),
         oem_loaded=False,
     )
@@ -743,8 +766,8 @@ def run_gui_stall_probe(
     }
     open_view_durations: dict[str, list[float]] = {}
     inside_refresh = [False]
-    original_refresh = player._refresh_incremental_views
-    original_open_panel_view = player.open_panel_view
+    original_refresh = player._refresh_incremental_data_views
+    original_open_panel_view = player.open_panel_data_view
     original_poll = player._poll_incremental_load
     original_start_load = player._start_incremental_load
     original_install_snapshot = player._install_store_snapshot
@@ -765,6 +788,10 @@ def run_gui_stall_probe(
     range_requests: list[tuple[float, int, int, bool]] = []
     range_render_observations: list[tuple[str, float]] = []
     pending_range_render_at: list[Optional[float]] = [None]
+    track_opened_at: list[Optional[float]] = [None]
+    track_ready_at: list[Optional[float]] = [None]
+    track_ready_details: list[Optional[tuple[tuple[float, float], int, int]]] = [None]
+    track_opened_during_load: list[Optional[bool]] = [None]
     memory_samples: list[tuple[str, dict[str, int]]] = []
     queue_maxima = {
         "loader_events": 0,
@@ -779,10 +806,10 @@ def run_gui_stall_probe(
     view_closed_at: list[Optional[float]] = [None]
 
     def current_store() -> Optional[OemDataStore]:
-        context = player._store_view_context
+        context = player._store_state.view_context
         if context is not None:
             return context.store
-        return player._oem_store
+        return player._store_state.active
 
     def record_memory_sample(label: str) -> None:
         store = current_store()
@@ -820,7 +847,7 @@ def run_gui_stall_probe(
     def observe_panel_draw(name: str, panel_id: str, opened) -> None:
         canvas = getattr(opened, "canvas", None)
         if canvas is None and range_probe and name == "ground-track":
-            canvas = getattr(opened.view, "_canvas", None)
+            canvas = getattr(opened.data_view, "_canvas", None)
         if canvas is None:
             return
 
@@ -841,16 +868,39 @@ def run_gui_stall_probe(
                     (name, time.perf_counter() - pending_range_render_at[0])
                 )
                 pending_range_render_at[0] = None
+            if (
+                name == "ground-track"
+                and track_opened_at[0] is not None
+                and track_ready_at[0] is None
+                and opened.panel.IsShownOnScreen()
+            ):
+                resolved_range = player._resolved_plot_range()
+                expected_bounds = (
+                    None
+                    if resolved_range is None
+                    else (resolved_range.start_s, resolved_range.end_s)
+                )
+                if _ground_track_ready(opened.data_view, expected_bounds):
+                    track_ready_at[0] = time.perf_counter()
+                    store = current_store()
+                    if store is not None and expected_bounds is not None:
+                        snapshot = store.snapshot()
+                        times = snapshot.raw[:, 0]
+                        rows = int(
+                            np.searchsorted(times, expected_bounds[1], side="right")
+                            - np.searchsorted(times, expected_bounds[0], side="left")
+                        )
+                        track_ready_details[0] = (
+                            expected_bounds, snapshot.sample_count, rows
+                        )
 
         connection = canvas.mpl_connect("draw_event", observe_draw)
         draw_connections.append((canvas, connection, panel_id))
 
     def drive_range_probe() -> None:
-        if (
-            not range_probe
-            or not player._active_load_first_batch
-            or player._oem_coverage_complete
-        ):
+        if not range_probe or not player._load_state.first_batch:
+            return
+        if open_after_load != player._load_state.coverage_complete:
             return
         if not range_view_opened[0]:
             record_memory_sample("before-ground-track-open")
@@ -858,7 +908,7 @@ def run_gui_stall_probe(
                 (
                     opened
                     for opened in player._open_panels.values()
-                    if opened.view_name == "speed-altitude"
+                    if opened.data_view_name == "speed-altitude"
                     and opened.panel.IsShownOnScreen()
                 ),
                 None,
@@ -877,7 +927,9 @@ def run_gui_stall_probe(
                     "no visible graph panel is available for the Ground Track probe"
                 )
             range_panel_id = visible_panel.panel_id
-            range_probe_replaced_view[0] = visible_panel.view_name
+            range_probe_replaced_view[0] = visible_panel.data_view_name
+            track_opened_at[0] = time.perf_counter()
+            track_opened_during_load[0] = not player._load_state.coverage_complete
             player.open_ground_track_view(
                 panel_id=range_panel_id,
                 stack=visible_panel.stack,
@@ -885,11 +937,11 @@ def run_gui_stall_probe(
             )
             range_view_opened[0] = True
             opened = player._open_panels.get(range_panel_id)
-            if opened is None or opened.view_name != "ground-track":
+            if opened is None or opened.data_view_name != "ground-track":
                 raise RuntimeError("Ground Track probe view was not installed")
             observe_panel_draw("ground-track", range_panel_id, opened)
             record_memory_sample("after-ground-track-open")
-        if not drive_ranges:
+        if not drive_ranges or open_after_load:
             return
         if pending_range_render_at[0] is not None:
             return
@@ -927,7 +979,7 @@ def run_gui_stall_probe(
             return
         record_memory_sample("before-closing-views")
         for panel_id, opened in tuple(player._open_panels.items()):
-            view_name = opened.view_name
+            view_name = opened.data_view_name
             player.close_panel(panel_id)
             for canvas, connection, connected_panel_id in tuple(draw_connections):
                 if connected_panel_id == panel_id:
@@ -950,7 +1002,7 @@ def run_gui_stall_probe(
 
     def observe_poll() -> None:
         original_poll()
-        if player._active_load_first_batch and first_installed_at[0] is None:
+        if player._load_state.first_batch and first_installed_at[0] is None:
             first_installed_at[0] = time.perf_counter()
 
     def observe_install_snapshot(*args, **kwargs) -> None:
@@ -963,11 +1015,11 @@ def run_gui_stall_probe(
             initial_install_s.append(time.perf_counter() - started)
 
     def observe_open_panel_view(
-        name: str, panel_id: str, stack: str = "middle", *, force_replace: bool = False
+        name: str, *, panel_id: str, stack: str = "middle", force_replace: bool = False
     ) -> None:
         started = time.perf_counter()
         original_open_panel_view(
-            name, panel_id, stack, force_replace=force_replace
+            name, panel_id=panel_id, stack=stack, force_replace=force_replace
         )
         opened = player._open_panels.get(panel_id)
         if opened is not None and (player._oem_loaded or range_probe):
@@ -984,7 +1036,7 @@ def run_gui_stall_probe(
     def observe_refresh(*, force: bool = False) -> None:
         before = {
             panel_id: (
-                id(opened.view),
+                id(opened.data_view),
                 None if opened.canvas is None else id(opened.canvas),
             )
             for panel_id, opened in player._open_panels.items()
@@ -997,7 +1049,10 @@ def run_gui_stall_probe(
             inside_refresh[0] = False
         refresh_metrics["durations_s"].append(time.perf_counter() - refresh_started)
         after = {
-            panel_id: (id(opened.view), None if opened.canvas is None else id(opened.canvas))
+            panel_id: (
+                id(opened.data_view),
+                None if opened.canvas is None else id(opened.canvas),
+            )
             for panel_id, opened in player._open_panels.items()
         }
         for panel_id in before.keys() & after.keys():
@@ -1013,8 +1068,8 @@ def run_gui_stall_probe(
                 refresh_metrics["replaced_figures"] += 1
         refresh_metrics["calls"] += 1
 
-    player._refresh_incremental_views = observe_refresh
-    player.open_panel_view = observe_open_panel_view
+    player._refresh_incremental_data_views = observe_refresh
+    player.open_panel_data_view = observe_open_panel_view
     player._poll_incremental_load = observe_poll
     player._start_incremental_load = observe_start_load
     player._install_store_snapshot = observe_install_snapshot
@@ -1029,19 +1084,19 @@ def run_gui_stall_probe(
         previous = last_tick[0]
         if (
             previous is not None
-            and player._active_load_path is not None
+            and player._load_state.path is not None
         ):
-            if player._oem_coverage_complete:
+            if player._load_state.coverage_complete:
                 idle_timer_gaps_s.append(now - previous)
             else:
                 load_timer_gaps_s.append(now - previous)
         last_tick[0] = now
 
-        if player._active_load_failed:
+        if player._load_state.failed:
             result["failed"] = True
             if load_finished_at[0] is None:
                 load_finished_at[0] = now
-        elif player._oem_coverage_complete:
+        elif player._load_state.coverage_complete:
             if load_finished_at[0] is None:
                 load_finished_at[0] = now
         elif now - started_at > 300.0:
@@ -1050,7 +1105,6 @@ def run_gui_stall_probe(
 
         if (
             range_probe
-            and load_finished_at[0] is None
             and not result["failed"]
             and not result["timed_out"]
         ):
@@ -1058,7 +1112,11 @@ def run_gui_stall_probe(
 
         if range_probe and load_finished_at[0] is not None:
             elapsed_since_finish = now - load_finished_at[0]
-            if elapsed_since_finish >= 0.5 and not retained_memory_sampled[0]:
+            if (
+                elapsed_since_finish >= 0.5
+                and (track_ready_at[0] is not None or elapsed_since_finish >= 5.0)
+                and not retained_memory_sampled[0]
+            ):
                 record_memory_sample("load-complete-view-retained")
                 retained_memory_sampled[0] = True
                 close_probe_views()
@@ -1087,8 +1145,8 @@ def run_gui_stall_probe(
             for canvas, connection, _panel_id in draw_connections:
                 canvas.mpl_disconnect(connection)
             draw_connections.clear()
-            del player._refresh_incremental_views
-            del player.open_panel_view
+            del player._refresh_incremental_data_views
+            del player.open_panel_data_view
             del player._poll_incremental_load
             del player._start_incremental_load
             del player._install_store_snapshot
@@ -1099,8 +1157,22 @@ def run_gui_stall_probe(
     player.frame.Bind(wx.EVT_TIMER, on_probe_tick, timer)
     if not timer.Start(10):
         raise RuntimeError("could not start wx benchmark timer")
-    player.run()
+    providers: list[tuple[str, str]] = []
+    load_backend = frame_utils.load_backend
 
+    def observe_backend(capability: str) -> object:
+        plugin = load_backend(capability)
+        if capability == "frames":
+            providers.append((current_thread().name, type(plugin).__module__))
+        return plugin
+
+    with patch.object(frame_utils, "load_backend", side_effect=observe_backend):
+        player.run()
+
+    if result["timed_out"]:
+        raise TimeoutError("incremental GUI load did not finish within 300 seconds")
+    if result["failed"]:
+        raise RuntimeError("incremental GUI load failed; inspect the play-oem status")
     if not load_timer_gaps_s:
         raise RuntimeError(
             "wx timer probe recorded no intervals during incremental loading"
@@ -1169,6 +1241,24 @@ def run_gui_stall_probe(
         f"{slowest_open[0] * 1000.0:.1f}ms"
     )
     if range_probe:
+        print(f"Frame providers (thread, module): {providers}")
+        if track_opened_at[0] is None:
+            raise RuntimeError(
+                "Ground Track was not opened in the requested load phase"
+            )
+        if track_ready_at[0] is None:
+            raise RuntimeError("no complete, nonempty Ground Track render was observed")
+        print(
+            "Ground Track data-ready visible render: "
+            f"{track_ready_at[0] - track_opened_at[0]:.3f}s "
+            f"(opened during load={track_opened_during_load[0]})"
+        )
+        if track_ready_details[0] is not None:
+            bounds, snapshot_count, requested_rows = track_ready_details[0]
+            print(
+                f"Ground Track data-ready range TT seconds: {bounds}, "
+                f"snapshot rows={snapshot_count}, requested rows={requested_rows}"
+            )
         if drive_ranges:
             print(
                 f"overlap range requests: {len(range_requests)}/{len(range_milestones)}"
@@ -1220,12 +1310,6 @@ def run_gui_stall_probe(
             "Store pin counts are aggregate and not attributable to a specific "
             "view; derived bytes follow eviction-budget accounting, not RSS."
         )
-    if result["timed_out"]:
-        raise TimeoutError("incremental GUI load did not finish within 300 seconds")
-    if result["failed"]:
-        raise RuntimeError("incremental GUI load failed; inspect the play-oem status")
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1261,6 +1345,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--gui-range-baseline-probe",
         action="store_true",
         help="load with a Ground Track view open but do not change its range",
+    )
+    parser.add_argument(
+        "--gui-post-load-probe",
+        action="store_true",
+        help="open Ground Track after loading and measure its data-ready render",
     )
     parser.add_argument(
         "--store-ingest-bench",
@@ -1305,6 +1394,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.gui_stall_probe,
             args.gui_overlap_probe,
             args.gui_range_baseline_probe,
+            args.gui_post_load_probe,
         )
     )
     if gui_probe_count > 1:
@@ -1358,6 +1448,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_gui_stall_probe(args.oem, range_probe=True)
     elif args.gui_range_baseline_probe:
         run_gui_stall_probe(args.oem, range_probe=True, drive_ranges=False)
+    elif args.gui_post_load_probe:
+        run_gui_stall_probe(
+            args.oem, range_probe=True, drive_ranges=False, open_after_load=True
+        )
     elif args.gui_stall_probe:
         run_gui_stall_probe(args.oem)
     elif args.skip_data_benchmarks and not (

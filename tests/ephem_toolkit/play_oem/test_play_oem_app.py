@@ -2018,7 +2018,7 @@ def test_explicit_vtk_backend_reports_initialization_failure(
         three_d_backend="vtk",
     )
 
-    with pytest.raises(RuntimeError, match="playback,vtk"):
+    with pytest.raises(RuntimeError, match=r"ephem-toolkit\[vtk\]"):
         player.start()
 
     assert data_views == []

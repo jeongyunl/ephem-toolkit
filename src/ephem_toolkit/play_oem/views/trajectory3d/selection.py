@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ... import cursor
-from .. import data_view_base
 from ..plot_sampling import MAX_MATPLOTLIB_3D_DISPLAY_POINTS, decimate_indices
 
 
@@ -68,6 +67,7 @@ THREE_D_BACKEND_CHOICES: tuple[str, ...] = ("auto", "vtk", "matplotlib")
 if TYPE_CHECKING:
     import wx
 
+    from .. import data_view_base
     from .vtk_backend import VTKTrajectory3DView
 
 

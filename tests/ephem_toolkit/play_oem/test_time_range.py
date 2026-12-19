@@ -208,3 +208,38 @@ def test_import_does_not_load_gui_or_rendering_modules() -> None:
         text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_missing_vtk_reports_unavailable_without_blocking_matplotlib() -> None:
+    import subprocess
+    import sys
+
+    script = """
+import importlib.abc
+import sys
+
+class BlockVtk(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "vtkmodules" or fullname.startswith("vtkmodules."):
+            raise ModuleNotFoundError("VTK is unavailable", name=fullname)
+        return None
+
+sys.meta_path.insert(0, BlockVtk())
+from ephem_toolkit.play_oem.views.trajectory3d import selection
+from ephem_toolkit.play_oem.views.trajectory3d.mpl_backend import Trajectory3DView
+
+try:
+    selection.create_vtk_view(None, None, "", "", lambda: 0.0)
+except selection.VTKBackendUnavailableError as error:
+    assert "VTK is unavailable" in str(error)
+else:
+    raise AssertionError("Missing VTK must be reported")
+assert Trajectory3DView is not None
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr

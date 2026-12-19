@@ -219,11 +219,12 @@ DSSTPropagator(
 
 **Module**: `ephem_toolkit.core.propagator.sgp4`
 
-SGP4 propagator wrapping TudatPy's `environment_setup.ephemeris.sgp4`. Requires `tudatpy`.
+SGP4 propagator using TudatPy or Astropy with the required `sgp4` dependency.
 
 - Initial state: `Tle` object (from `core.tle`)
 - Epoch derived from TLE `epoch_year`/`epoch_day` fields
-- The TudatPy import is deferred until initialization, but the constructor immediately calls `set_initial_state`, so constructing this propagator requires TudatPy.
+- The provider is selected at construction. The alternative uses WGS-72 and
+  requires offline IERS coverage; it rejects UTC leap-second instants.
 
 ### Usage
 
@@ -334,8 +335,10 @@ Compute the J2 secular RAAN drift rate (rad/s).
 
 **Module**: `ephem_toolkit.core.propagator.numerical`
 
-Perturbed numerical propagator wrapping TudatPy's translational dynamics simulator.
-Requires `tudatpy`, which is imported at module import time. Required SPICE kernels are also loaded during module import.
+Perturbed numerical propagation currently requires TudatPy. The factory binds
+the selected implementation once and loads required SPICE kernels when the
+propagator is constructed, not when this module is imported. An explicit
+Astropy selection rejects this capability.
 
 - Initial state: `NumericalInitialState` (Cartesian state + TT epoch)
 - Model config: `NumericalPropagatorConfig` (force model + integrator settings)
@@ -382,13 +385,13 @@ Every `NumericalPropagatorConfig` field is required; the example explicitly supp
 
 ```python
 from ephem_toolkit.core.propagator.numerical import (
-    NumericalPropagator,
+    create_numerical_propagator,
     NumericalPropagatorConfig,
     NumericalInitialState,
 )
 from ephem_toolkit.core.propagator.base import OutputMode
 
-prop = NumericalPropagator(config=config, initial_state=initial_state)
+prop = create_numerical_propagator(config=config, initial_state=initial_state)
 
 # Propagate to absolute epoch (re-runs integrator from initial state)
 epoch_s, cartesian = prop.propagate_to(3600.0, output=OutputMode.FINAL)
@@ -398,10 +401,10 @@ trajectory = prop.propagate_to(3600.0, output=OutputMode.TRAJECTORY)
 # trajectory: all integrator steps from initial_state.epoch_s to the target
 ```
 
-### Constructor
+### Factory
 
 ```python
-NumericalPropagator(
+create_numerical_propagator(
     config: NumericalPropagatorConfig,
     initial_state: NumericalInitialState,
 )
@@ -420,15 +423,9 @@ from ephem_toolkit.core.propagator.numerical import (
 
 ### Engine Helpers and Results
 
-The environment-building helpers are static methods on `NumericalPropagator`, not standalone functions:
-
-- `create_environment_and_bodies(config)`
-- `create_acceleration_models(config, bodies, bodies_to_propagate, central_bodies)`
-- `create_dependent_variables_to_save(config)`
-- `create_translational_propagator_settings(...)`
-
-There is no standalone `load_spice_kernels()` or `run_numerical_propagation()` function in this module. Kernel loading occurs during module import. The propagator exposes the most recent run through these properties:
+Environment-building helpers belong to the TudatPy plugin. The propagator
+exposes the most recent run through these properties:
 
 - `state_history`: sorted `list[tuple[float, np.ndarray]]` of TT epochs and Cartesian states
-- `dependent_variable_dictionary`: Tudat dependent-variable dictionary, or `None` before a run
-- `dependent_variable_save_settings`: dependent-variable settings used by the integrator
+- `dependent_variables`: backend-neutral TT epochs and named scalar/vector
+  arrays, or `None` before a run

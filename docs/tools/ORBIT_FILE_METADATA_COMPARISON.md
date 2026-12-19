@@ -230,7 +230,7 @@ Note: Must be documented in Interface Control Document (ICD).
 - **Not copied**: source `CENTER_NAME`, `REF_FRAME`, `TIME_SYSTEM`, `START_TIME`, `STOP_TIME`, usable time bounds, interpolation settings, Cartesian state vectors, acceleration, and covariance. `REF_FRAME_EPOCH` is inapplicable to the accepted fixed J2000-equivalent input frames; SGP4 output uses its own `TEME` frame.
 - **Covariance caveat**: `CcsdsOem` can parse OEM covariance, but `oem-to-omm` does not copy it into the fitted OMM. Both formats can represent covariance, so this is a conversion capability gap.
 - **Input frame requirement**: no state transformation is applied; the fitter accepts only `J2000`, `EME2000`, `ICRF`, or `GCRF` source frames (treated as equivalent) and rejects other frame labels
-- **SGP4 frame semantics**: the OMM records SGP4 mean elements in `TEME`; TudatPy converts propagated SGP4 states to `J2000` for arc scoring
+- **SGP4 frame semantics**: the OMM records SGP4 mean elements in `TEME`; the selected provider converts propagated states to `J2000` for arc scoring
 
 ### OEM → OPM
 - Extract single epoch from time series
@@ -255,7 +255,7 @@ Note: Must be documented in Interface Control Document (ICD).
 - **Generated/not copied to OEM metadata**: target OEM format version, `ORIGINATOR`, and `CREATION_DATE` are generated independently of the OMM header; source OMM frame/time labels, reference-frame epoch, mean elements and theory, TLE parameters, spacecraft parameters, and user-defined fields are not copied
 - **Covariance behavior**: full OEM output carries the OMM covariance at its source epoch only when that epoch falls within the emitted state interval, using the declared `COV_REF_FRAME` or OMM `REF_FRAME` when omitted. Covariance is not evolved across the output arc; `--data-only` omits it.
 - **Frame assumption**: treat Earth-centered `EME2000`, `J2000`, `ICRF`, and `GCRF` labels as equivalent for this comparison
-- **SGP4 frame handling**: TudatPy converts the raw TEME SGP4 solution to J2000; the runtime ephemeris reports Earth/J2000. The output `EME2000` label is accepted under the stated inertial-frame equivalence assumption
+- **SGP4 frame handling**: the selected provider converts the raw TEME SGP4 solution to Earth/J2000. The output `EME2000` label is accepted under the stated inertial-frame equivalence assumption
 
 ### OMM → OPM
 - Composed propagation to an intermediate OEM followed by two-body or numerical OPM fitting
@@ -264,7 +264,7 @@ Note: Must be documented in Interface Control Document (ICD).
 - **Not copied to final OPM**: other source OMM header fields, original frame/time labels, reference-frame epoch, mean-element theory and values, TLE parameters, covariance, spacecraft parameters, and user-defined fields
 - **Propagation inputs**: DSST uses complete OMM drag (`MASS`, `DRAG_AREA`, `DRAG_COEFF`) and SRP (`SOLAR_RAD_AREA`, `SOLAR_RAD_COEFF`) parameter groups during the intermediate propagation; Kepler ignores spacecraft parameters and SGP4 uses TLE parameters. These inputs are not copied into the final OPM.
 - **Covariance gap**: when the source epoch falls within the intermediate OEM state interval, that OEM carries the source OMM covariance at its source epoch; the OEM-to-OPM fitter does not copy it into the final OPM. Covariance evolution/frame handling is not implemented in this composed route.
-- **SGP4 frame handling**: the intermediate TudatPy ephemeris converts TEME to J2000, so its generated OEM/OPM `EME2000` label is accepted under the stated inertial-frame equivalence assumption
+- **SGP4 frame handling**: the selected provider converts TEME to J2000, so its generated OEM/OPM `EME2000` label is accepted under the stated inertial-frame equivalence assumption
 
 ### OMM → TLE
 - Generates standard 2-line format
@@ -304,7 +304,7 @@ Note: Must be documented in Interface Control Document (ICD).
 - **Carried forward**: `OBJECT_NAME` and `OBJECT_ID` (from the TLE designator)
 - **Generated/set by current implementation**: `CENTER_NAME=EARTH`, `REF_FRAME=EME2000`, `TIME_SYSTEM=UTC`, coverage times, and propagation provenance
 - **Lost**: All TLE-specific parameters, mean elements, `BSTAR`, `ELEMENT_SET_NO`
-- **SGP4 frame handling**: TudatPy converts the raw TLE/TEME solution to J2000 before OEM serialization; `EME2000` is accepted as equivalent under the stated assumption
+- **SGP4 frame handling**: the selected provider converts the raw TLE/TEME solution to J2000 before OEM serialization; `EME2000` is accepted as equivalent under the stated assumption
 
 ### TLE → OMM
 - Direct conversion supported
@@ -319,4 +319,4 @@ Note: Must be documented in Interface Control Document (ICD).
 - **Carried forward**: `OBJECT_NAME` and `OBJECT_ID` (from the TLE designator)
 - **Generated/set by current implementation**: OPM header, epoch, `CENTER_NAME=EARTH`, `REF_FRAME=EME2000`, `TIME_SYSTEM=UTC`; OPM header comments contain generated SGP4 propagation and fit provenance
 - **Lost**: TLE parameters such as `BSTAR`, `MEAN_MOTION_DOT`, `MEAN_MOTION_DDOT`, `ELEMENT_SET_NO`, `REV_AT_EPOCH`, and `CLASSIFICATION_TYPE`; TLE has no source comment field
-- **SGP4 frame handling**: the intermediate TudatPy ephemeris converts TEME to J2000 before the OPM fit; the generated `EME2000` label is accepted under the stated assumption
+- **SGP4 frame handling**: the selected provider converts TEME to J2000 before the OPM fit; the generated `EME2000` label is accepted under the stated assumption

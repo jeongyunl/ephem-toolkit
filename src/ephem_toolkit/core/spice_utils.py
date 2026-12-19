@@ -10,11 +10,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-try:
-    from tudatpy.interface import spice
-except ImportError as exc:
-    raise ImportError("spice_utils requires tudatpy") from exc
-
 _SPICE_CACHE_FILE: Path = (
     Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
     / "ephem-toolkit"
@@ -80,6 +75,8 @@ def load_kernel(kernel_file: str, kernel_path: str | Path | None = None) -> None
     kernel_file_path: str = str(Path(kernel_path) / kernel_file)
 
     if kernel_file_path not in _loaded_kernels:
+        from tudatpy.interface import spice
+
         print(f"Loading SPICE kernel: {kernel_file_path}", file=os.sys.stderr)
         spice.load_kernel(kernel_file_path)
         _loaded_kernels.add(kernel_file_path)

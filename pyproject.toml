@@ -1,15 +1,20 @@
 [project]
 name = "ephem-toolkit"
 dynamic = ["version"]
-description = "Python utilities and command-line tools for TudatPy astrodynamics workflows"
+description = "Python utilities and command-line tools for astrodynamics workflows"
 readme = "README.md"
 requires-python = ">=3.9,<4.0"
 dependencies = [
-    "astropy",
+    "astropy>=6",
     "astroquery",
     "colorama",
+    "jplephem>=2.17",
+    "matplotlib>=3.7",
     "numpy>=1.23",
     "pandas",
+    "pyerfa>=2.0.1.1",
+    "pyproj>=3.5",
+    "sgp4>=2.25",
     "tabulate",
     "tomli>=2; python_version < '3.11'",
 ]
@@ -26,8 +31,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-plotting = ["matplotlib>=3.7"]
-playback = ["wxPython>=4.2.4", "matplotlib>=3.7", "pyproj>=3.5"]
+playback = ["wxPython>=4.2.4"]
 vtk = ["vtk>=9.2,<9.7"]
 
 [project.urls]
@@ -58,7 +62,7 @@ plot-dependent-variables = "ephem_toolkit.plot_dep_vars:cli"
 [tool.poetry]
 name = "ephem-toolkit"
 version = "0.0.0"
-description = "Python utilities and command-line tools for TudatPy astrodynamics workflows"
+description = "Python utilities and command-line tools for astrodynamics workflows"
 authors = ["Jeongyun Lee <jeongyun@gmail.com>"]
 readme = "README.md"
 packages = [
@@ -73,17 +77,6 @@ enable = true
 vcs = "git"
 style = "pep440"
 pattern = "v(?P<base>.*)"
-
-[tool.poetry.dependencies]
-python = "^3.9"
-numpy = "^1.23"
-tomli = { version = "^2.0", python = "<3.11" }
-wxPython = { version = ">=4.2.4", optional = true }
-matplotlib = { version = ">=3.7", optional = true }
-pyproj = { version = ">=3.5", optional = true }
-
-[tool.poetry.extras]
-playback = ["wxPython", "matplotlib", "pyproj"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=7.0"

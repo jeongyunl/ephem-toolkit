@@ -7,13 +7,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import warnings
 from collections.abc import Sequence
 from datetime import timedelta
-import warnings
 
 import ephem_toolkit.core.cli as cli
 import ephem_toolkit.core.consts as consts
 import ephem_toolkit.core.time_utils as time_utils
+from ephem_toolkit.core.backend import Backend
 
 DEFAULT_FIT_SPAN: timedelta = timedelta(hours=2)
 """Default arc span for OEM-to-OMM fitting operations."""
@@ -23,6 +24,7 @@ class OemToOmmArgs(argparse.Namespace):
     """Typed argument namespace for the OEM-to-OMM CLI."""
 
     input_oem: str
+    backend: Backend | None
     """Input OEM path or '-' for stdin."""
     output_omm: str
     """Output OMM path or '-' for stdout."""
@@ -99,6 +101,7 @@ def build_common_arg_parser(
         Parser containing the common OEM conversion options.
     """
     cli_parser = cli.build_arg_parser(description=description, epilog=epilog)
+    cli.add_backend_argument(cli_parser)
     if prog is not None:
         cli_parser.prog = prog
 

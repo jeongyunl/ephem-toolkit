@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import math
+from collections.abc import Sequence
 from pathlib import Path
 
-from .play_oem_cli import build_arg_parser, parse_arguments, PlayOemArgs
+from .play_oem_cli import PlayOemArgs, build_arg_parser, parse_arguments
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -45,15 +45,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         if "three_d_backend" in cli_args.provided_options
         else user_config.three_d_backend
     )
-    try:
-        from .app import PlayerApp
-    except ModuleNotFoundError as exception:
-        if exception.name != "wx" and not (exception.name or "").startswith("wx."):
-            raise
-        raise ImportError(
-            'wxPython is required to run "play-oem". Install it with '
-            '`pip install "ephem-toolkit[playback]"`.'
-        ) from exception
+    from .app import PlayerApp
 
     # Display the workspace first. The app starts a background load after showing
     # its frame and installs the first valid state batch when it arrives.

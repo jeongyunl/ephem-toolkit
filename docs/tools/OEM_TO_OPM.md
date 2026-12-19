@@ -1,6 +1,6 @@
 # OEM to OPM Conversion
 
-`oem-to-opm` fits an osculating two-body Keplerian orbit to a CCSDS OEM arc and writes a CCSDS Orbit Parameter Message (OPM). The output preserves the first OEM Cartesian state and includes the fitted Keplerian elements at that epoch.
+`oem-to-opm` fits a two-body or numerical orbit to a CCSDS OEM arc and writes a CCSDS Orbit Parameter Message (OPM). The default two-body output preserves the first OEM Cartesian state and includes fitted Keplerian elements at that epoch; numerical fitting writes the fitted Cartesian state.
 
 ## Usage
 
@@ -22,6 +22,7 @@ oem-to-opm [-h] -o <output_opm|-> [-v] [--mu <value>]
 | `<input_oem>` | Input CCSDS OEM path. Use `-` to read from standard input. |
 | `-o`, `--output` | Required output OPM path. Use `-` to write the OPM to standard output. |
 | `-v`, `--verbose` | Write fitting diagnostics to standard error. `--debug` enables more detailed diagnostics and implies verbose output. |
+| `--backend {auto,tudatpy,astropy}` | Select the computation backend. Numerical fitting requires TudatPy. |
 | `--mu` | Gravitational parameter in m^3/s^2 for the two-body fit and its output `GM`. Defaults to the Earth WGS-84 value. It does not configure the numerical force model. |
 | `--fit-span` | Maximum fitting arc measured from the first OEM epoch. Accepts durations such as `4h`, `90m`, or `3600s`; defaults to `4h`. At least two states must fall within the span. |
 | `--fit-model` | Fit model: `two-body` (default) or `numerical`. |

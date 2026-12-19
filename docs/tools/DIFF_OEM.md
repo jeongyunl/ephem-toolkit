@@ -350,7 +350,7 @@ curl https://example.com/orbit.oem | diff-oem - reference.oem
 
 **Chain with slice-oem:**
 ```bash
-slice-oem large.oem --slice "0:100" | diff-oem reference.oem -
+slice-oem large.oem --slice "0:100" -o - | diff-oem reference.oem -
 ```
 
 **Process compressed files:**
@@ -420,7 +420,7 @@ diff-oem reference.oem comparison.oem \
 ### Compare Downsampled Data
 
 ```bash
-slice-oem reference.oem --slice "::10" | \
+slice-oem reference.oem --slice "::10" -o - | \
   diff-oem - comparison.oem
 ```
 

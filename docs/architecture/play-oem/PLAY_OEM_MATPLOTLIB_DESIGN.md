@@ -40,10 +40,9 @@ The shared design must fit three patterns:
    inherit `OrbitTimeSeriesView`, which builds on `TimeSeriesDataView` for shared
    figure/axes setup, store/range behavior, and wx embedding. Orbit views add the
    floating status, legend, and click-to-seek presentation.
-2. **Views that own their wx layout.** `ground_station.py` owns unified
-   profile/status/access renderers; `ground_station_passes.py` owns Pass List
-   and Sky panels. These build native wx panels
-   containing controls, status text, and a `FigureCanvasWxAgg`.
+2. **Station and pass views.** Provider-backed Elevation, Azimuth, and Range
+   profiles use `GenericTimeSeriesView` with station-specific controls.
+   `ground_station_passes.py` owns the native Pass List and Sky panels.
 3. **Specialized Ground Track.** `ground_track.py` combines custom map
    navigation controls, a map canvas, and a floating legend. The map axes use a fixed 2:1
    box; the reusable floating legend widget sizes its figure from renderer
@@ -67,14 +66,9 @@ remove/rebuild loops:
 - `StoreLineSegmentBinding` owns reusable `Line2D` artists for projected or
   otherwise post-processed segments. It syncs a sequence of `(x, y)` pairs,
   removes excess artists, and preserves the caller's style and marker policy.
-- `StationProfileArtistBinding` owns reusable Ground Station profile
-  `Line2D`, access `Polygon`, and mask `Line2D` artists. It synchronizes
-  sampled profiles and range overlays without clearing the station axes or
-  rebuilding the playback/canvas structure.
-- `StationAccessBinding` owns station/store/range identity and repeated
-  station-access preparation. It returns one set of store queries and adapted
-  station results. Cursor-only updates and unchanged station/range contexts
-  do not reissue store queries.
+- Provider-backed Ground Station profiles use `StoreLineSegmentBinding` for
+  their plotted lines and obtain access snapshots and current status from their
+  respective providers.
 
 Bindings are presentation/query owners, not data-store owners. They never
 copy orbit-size arrays or replace store snapshot lifecycle. Store snapshots,

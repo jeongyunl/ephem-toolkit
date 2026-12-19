@@ -4,12 +4,12 @@ The `propagate-omm` utility loads an OMM or TLE input, selects the appropriate p
 
 ## Overview
 
-The command accepts an OMM file, a raw TLE file, or text from stdin, resolves a propagation window, and emits state vectors over the requested time interval. If the supplied input is a raw TLE or an OMM containing TLE parameters, the workflow uses TudatPy SGP4 propagation. Otherwise, it falls back to a two-body Keplerian propagation using the OMM mean elements.
+The command accepts an OMM file, a raw TLE file, or text from stdin, resolves a propagation window, and emits state vectors over the requested time interval. Raw TLE input or an OMM containing TLE parameters uses the selected SGP4 provider. A DSST-theory OMM uses DSST; other OMMs use a two-body Keplerian fallback.
 
 ## Synopsis
 
 ```bash
-propagate-omm <input_omm|input_tle|-> [OPTIONS]
+propagate-omm <input_omm|input_tle|-> -o <output_oem|-> [OPTIONS]
 cat satellite.omm | propagate-omm - -o - [OPTIONS]
 ```
 
@@ -20,11 +20,12 @@ cat satellite.omm | propagate-omm - -o - [OPTIONS]
 | `<input_omm\|input_tle\|->` | Input file path for an OMM or TLE, or `-` to read text from stdin. |
 | `--tle` | Interpret the input as a raw TLE instead of an OMM. |
 | `-d`, `--duration <duration>` | Simulation duration. Defaults to one day. |
-| `-o`, `--output <output_oem\|->` | Output OEM state history. `-` writes to stdout. |
+| `-o`, `--output <output_oem\|->` | Required output destination for the OEM state history. `-` writes to stdout. |
 | `--start <timestamp\|duration>` | Propagation start epoch as an ISO 8601 timestamp or offset from the OMM/TLE epoch. |
 | `--stop <timestamp\|duration>` | Propagation stop epoch as an ISO 8601 timestamp or offset from the start epoch. |
 | `-s`, `--step <duration>` | Output interval. Defaults to five minutes. |
 | `--data-only` | Write state lines without the OEM metadata header. |
+| `--backend {auto,tudatpy,astropy}` | Select the backend; use `auto` to prefer TudatPy and fall back to Astropy where supported. |
 | `-h`, `--help` | Show the help message and exit. |
 
 ## Input Format
@@ -32,10 +33,10 @@ cat satellite.omm | propagate-omm - -o - [OPTIONS]
 The command accepts either:
 
 1. A CCSDS OMM file in KVN format.
-2. A raw TLE file, supplied directly or with the `--tle` flag.
+2. A raw TLE file, supplied with the `--tle` flag.
 3. Raw OMM or TLE text from stdin.
 
-The reference epoch is taken from the OMM epoch or TLE epoch, depending on the input type. For OMM inputs, if TLE parameters are present, the utility converts the OMM to a TLE before propagating with SGP4.
+Use `--tle` for raw TLE text from either a file or stdin; otherwise the input is parsed as OMM. The reference epoch is taken from the OMM epoch or TLE epoch. For OMM inputs, if TLE parameters are present, the utility converts the OMM to a TLE before propagating with SGP4.
 
 ## Duration Values
 
@@ -52,7 +53,7 @@ propagate-omm satellite.omm --start 2026-01-01T00:00:00 --duration 90m -o propag
 
 ## Output
 
-By default, the command prints a CCSDS OEM document containing metadata such as:
+Unless `--data-only` is selected, the command writes a CCSDS OEM document containing metadata such as:
 
 - `CCSDS_OEM_VERS`
 - `CREATION_DATE`
@@ -75,7 +76,7 @@ Current output conventions are:
 
 - `REF_FRAME = EME2000`.
 - `TIME_SYSTEM = UTC`.
-- Epochs include a trailing `Z`.
+- Epochs are written without a trailing `Z`; the metadata declares UTC.
 - Position is printed in kilometers.
 - Velocity is printed in kilometers per second.
 
@@ -186,10 +187,13 @@ propagate-omm --help
 
 ## Dependencies
 
-- TudatPy.
+- SGP4 inputs require TudatPy, or Astropy and the included `sgp4` dependency.
 - Python standard library.
 - Local OEM, OMM, TLE, and time utility modules.
-- SPICE kernels such as `naif0012.tls` and `pck00011.tpc` when SGP4 propagation is used.
+- The TudatPy provider requires local SPICE kernels; the optional provider
+  requires local IERS coverage and rejects instants during UTC leap seconds.
+  Predicted Earth-orientation data are used without warning and may be less
+  accurate than observed values. OMM inputs are converted to TLE first.
 
 ## Related Tools
 

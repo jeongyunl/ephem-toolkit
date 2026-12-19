@@ -1,0 +1,29 @@
+name: Backend compatibility
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tudat-free:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.9", "3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install . pytest
+      - run: >-
+          python -m pytest -q
+          tests/ephem_toolkit/core/test_backend.py
+          tests/ephem_toolkit/core/test_backend_offline.py
+          tests/ephem_toolkit/core/test_astropy_frames.py
+          tests/ephem_toolkit/core/test_spk.py
+          tests/ephem_toolkit/core/test_time_utils.py

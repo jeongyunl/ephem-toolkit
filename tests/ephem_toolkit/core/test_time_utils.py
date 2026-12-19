@@ -5,11 +5,18 @@ when imported directly from the core.time_utils module (not through the
 backward-compatibility re-exports in core.common).
 """
 
+import importlib.util
 from datetime import datetime, timezone
 
-import pytest
-
 import core.time_utils as time_utils
+import pytest
+from core.backend import load_backend, use_backend
+
+time_backend = load_backend("time")
+
+TDB_BACKEND_AGREEMENT_TOLERANCE_S = 1e-6
+TDB_DATETIME_AGREEMENT_TOLERANCE_S = 1e-6
+POST_LEAP_SECOND_TABLE_START = datetime(1972, 1, 1, tzinfo=timezone.utc)
 
 # ===================================================================
 # Time conversion tests
@@ -19,7 +26,7 @@ import core.time_utils as time_utils
 def test_datetime_to_tdb_j2000_epoch():
     """Should return approximately 64.184 seconds for J2000 epoch (TDB-UTC offset)."""
     j2000_epoch = datetime(2000, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-    tdb_seconds = time_utils.datetime_to_tdb_s(j2000_epoch)
+    tdb_seconds = time_backend.datetime_to_tdb_s(j2000_epoch)
     # TDB-UTC offset at J2000 is approximately 64.184 seconds
     assert tdb_seconds == pytest.approx(64.184, abs=1.0)
 
@@ -27,7 +34,7 @@ def test_datetime_to_tdb_j2000_epoch():
 def test_datetime_to_tdb_future_date():
     """Should return positive TDB seconds for dates after J2000."""
     future_date = datetime(2026, 5, 20, 12, 0, 0, tzinfo=timezone.utc)
-    tdb_seconds = time_utils.datetime_to_tdb_s(future_date)
+    tdb_seconds = time_backend.datetime_to_tdb_s(future_date)
     # Should be a large positive number (roughly 26.4 years * 365.25 * 86400 seconds)
     assert tdb_seconds > 0.0
     assert tdb_seconds > 26 * 365.25 * 86400
@@ -36,7 +43,7 @@ def test_datetime_to_tdb_future_date():
 def test_datetime_to_tdb_past_date():
     """Should convert a past date to negative TDB seconds."""
     past_date = datetime(1990, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-    tdb_seconds = time_utils.datetime_to_tdb_s(past_date)
+    tdb_seconds = time_backend.datetime_to_tdb_s(past_date)
     # Should be a large negative number (roughly -10 years * 365.25 * 86400 seconds)
     assert tdb_seconds < 0.0
     # The value should be approximately -10 years worth of seconds (within 1%)
@@ -47,7 +54,7 @@ def test_datetime_to_tdb_past_date():
 def test_tdb_to_datetime_j2000_epoch():
     """Should return UTC time corresponding to TDB = 0.0 (slightly before J2000)."""
     # TDB = 0.0 corresponds to UTC slightly before J2000 due to TDB-UTC offset
-    result_dt = time_utils.tdb_s_to_datetime(0.0)
+    result_dt = time_backend.tdb_s_to_datetime(0.0)
     j2000_epoch = datetime(2000, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
     # Result should be about 64 seconds before J2000
     time_diff = (j2000_epoch - result_dt).total_seconds()
@@ -57,15 +64,95 @@ def test_tdb_to_datetime_j2000_epoch():
 def test_datetime_tdb_round_trip():
     """Should preserve datetime through TDB conversion round trip."""
     original_dt = datetime(2026, 5, 20, 12, 30, 45, tzinfo=timezone.utc)
-    tdb_seconds = time_utils.datetime_to_tdb_s(original_dt)
-    result_dt = time_utils.tdb_s_to_datetime(tdb_seconds)
+    tdb_seconds = time_backend.datetime_to_tdb_s(original_dt)
+    result_dt = time_backend.tdb_s_to_datetime(tdb_seconds)
     assert result_dt == pytest.approx(original_dt, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "instant",
+    [
+        datetime(2000, 1, 1, 12, 0, 0, 123456, tzinfo=timezone.utc),
+        datetime(2016, 12, 31, 23, 59, 59, tzinfo=timezone.utc),
+        datetime(2017, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+        datetime(2026, 5, 20, 12, 30, 45, tzinfo=timezone.utc),
+    ],
+)
+def test_astropy_tdb_conversion(instant):
+    with use_backend("astropy"):
+        astropy_time = load_backend("time")
+        seconds = astropy_time.datetime_to_tdb_s(instant)
+        assert astropy_time.tdb_s_to_datetime(seconds) == pytest.approx(
+            instant, abs=1e-6
+        )
+        assert astropy_time.posix_to_tdb_s(instant.timestamp()) == pytest.approx(
+            seconds, abs=1e-6
+        )
+
+
+def test_astropy_tdb_accounts_for_2016_leap_second():
+    with use_backend("astropy"):
+        astropy_time = load_backend("time")
+        before = datetime(2016, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+        after = datetime(2017, 1, 1, tzinfo=timezone.utc)
+        elapsed = astropy_time.datetime_to_tdb_s(
+            after
+        ) - astropy_time.datetime_to_tdb_s(before)
+        assert elapsed == pytest.approx(2.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "instant",
+    [
+        datetime(1972, 1, 1, tzinfo=timezone.utc),
+        datetime(1972, 7, 1, tzinfo=timezone.utc),
+        datetime(1973, 1, 1, tzinfo=timezone.utc),
+        datetime(1985, 7, 1, tzinfo=timezone.utc),
+        datetime(2000, 1, 1, 12, 0, 0, 123456, tzinfo=timezone.utc),
+        datetime(2016, 12, 31, 23, 59, 59, tzinfo=timezone.utc),
+        datetime(2017, 1, 1, tzinfo=timezone.utc),
+        datetime(2026, 5, 20, 12, 30, 45, 678901, tzinfo=timezone.utc),
+    ],
+)
+def test_tudatpy_astropy_tdb_datetime_agreement(instant):
+    if importlib.util.find_spec("tudatpy") is None:
+        pytest.skip("TudatPy is not installed")
+    assert instant >= POST_LEAP_SECOND_TABLE_START
+
+    with use_backend("astropy"):
+        astropy_time = load_backend("time")
+        astropy_seconds = astropy_time.datetime_to_tdb_s(instant)
+        astropy_datetime = astropy_time.tdb_s_to_datetime(astropy_seconds)
+        astropy_posix_seconds = astropy_time.posix_to_tdb_s(instant.timestamp())
+
+    with use_backend("tudatpy"):
+        tudatpy_time = load_backend("time")
+        tudatpy_seconds = tudatpy_time.datetime_to_tdb_s(instant)
+        tudatpy_datetime = tudatpy_time.tdb_s_to_datetime(tudatpy_seconds)
+        tudatpy_posix_seconds = tudatpy_time.posix_to_tdb_s(instant.timestamp())
+
+    assert astropy_seconds == pytest.approx(
+        tudatpy_seconds, abs=TDB_BACKEND_AGREEMENT_TOLERANCE_S
+    )
+    assert astropy_posix_seconds == pytest.approx(
+        tudatpy_posix_seconds, abs=TDB_BACKEND_AGREEMENT_TOLERANCE_S
+    )
+    datetime_difference_s = abs(
+        (astropy_datetime - tudatpy_datetime).total_seconds()
+    )
+    assert datetime_difference_s <= TDB_DATETIME_AGREEMENT_TOLERANCE_S
+    assert abs((astropy_datetime - instant).total_seconds()) <= (
+        TDB_DATETIME_AGREEMENT_TOLERANCE_S
+    )
+    assert abs((tudatpy_datetime - instant).total_seconds()) <= (
+        TDB_DATETIME_AGREEMENT_TOLERANCE_S
+    )
 
 
 def test_datetime_to_tdb_naive_datetime():
     """Should handle naive datetime (no timezone) by assuming UTC."""
     naive_dt = datetime(2000, 1, 1, 12, 0, 0)  # No tzinfo
-    tdb_seconds = time_utils.datetime_to_tdb_s(naive_dt)
+    tdb_seconds = time_backend.datetime_to_tdb_s(naive_dt)
     # Should be treated as UTC, so result should match J2000 epoch
     assert tdb_seconds == pytest.approx(64.184, abs=1.0)
 
@@ -79,7 +166,7 @@ def test_datetime_to_tdb_non_utc_timezone():
     dt_utc_plus_5 = datetime(
         2000, 1, 1, 17, 0, 0, tzinfo=utc_plus_5
     )  # 17:00 UTC+5 = 12:00 UTC
-    tdb_seconds = time_utils.datetime_to_tdb_s(dt_utc_plus_5)
+    tdb_seconds = time_backend.datetime_to_tdb_s(dt_utc_plus_5)
     # Should convert to UTC (12:00) and match J2000 epoch
     assert tdb_seconds == pytest.approx(64.184, abs=1.0)
 
@@ -222,14 +309,9 @@ def test_tt_conversion_uses_historical_leap_seconds(effective_date, tai_minus_ut
     assert time_utils.tt_s_to_datetime(tt_s) == effective_date
 
 
-def test_tt_conversion_does_not_use_tudat_time_converter(monkeypatch):
+def test_tt_conversion_does_not_use_tudat_time_converter():
     """TT/UTC conversions should use the local leap-second table."""
 
-    class FailingConverter:
-        def convert_time(self, **kwargs):
-            raise AssertionError("TT conversion must not use Tudat")
-
-    monkeypatch.setattr(time_utils, "_tudat_time_scale_converter", FailingConverter())
     utc_dt = datetime(2017, 1, 1, tzinfo=timezone.utc)
     tt_s = time_utils.datetime_to_tt_s(utc_dt)
     assert time_utils.posix_to_tt_s(utc_dt.timestamp()) == pytest.approx(tt_s)
@@ -247,11 +329,32 @@ def test_tt_during_leap_second_maps_to_preceding_datetime_second():
     assert result == datetime(2016, 12, 31, 23, 59, 59, 500000, tzinfo=timezone.utc)
 
 
+def test_tt_conversion_rejects_nonfinite_epochs():
+    for converter in (
+        time_utils.posix_to_tt_s,
+        time_utils.tt_s_to_datetime,
+    ):
+        with pytest.raises(ValueError, match="finite"):
+            converter(float("inf"))
+
+
+@pytest.mark.parametrize("backend_name", ["astropy", "tudatpy"])
+def test_tdb_conversion_rejects_nonfinite_epochs(backend_name):
+    if backend_name == "tudatpy" and importlib.util.find_spec("tudatpy") is None:
+        pytest.skip("TudatPy is not installed")
+    with use_backend(backend_name):
+        backend = load_backend("time")
+        with pytest.raises(ValueError, match="finite"):
+            backend.posix_to_tdb_s(float("inf"))
+        with pytest.raises(ValueError, match="finite"):
+            backend.tdb_s_to_datetime(float("nan"))
+
+
 def test_tt_and_tdb_close_at_j2000():
     """TT and TDB should be nearly identical at J2000 epoch."""
     j2000_epoch = datetime(2000, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
     tt_seconds = time_utils.datetime_to_tt_s(j2000_epoch)
-    tdb_seconds = time_utils.datetime_to_tdb_s(j2000_epoch)
+    tdb_seconds = time_backend.datetime_to_tdb_s(j2000_epoch)
     assert abs(tdb_seconds - tt_seconds) < 0.002
 
 
@@ -259,7 +362,7 @@ def test_tt_tdb_difference_bounded():
     """TDB-TT difference should remain small (< 2 ms) at any epoch."""
     test_date = datetime(2026, 5, 20, 12, 0, 0, tzinfo=timezone.utc)
     tt_seconds = time_utils.datetime_to_tt_s(test_date)
-    tdb_seconds = time_utils.datetime_to_tdb_s(test_date)
+    tdb_seconds = time_backend.datetime_to_tdb_s(test_date)
     assert abs(tdb_seconds - tt_seconds) < 0.002
 
 
@@ -479,7 +582,7 @@ def test_parse_duration_to_seconds_invalid(token):
         ("1d", 86400.0),
     ],
 )
-def test_parse_duration_to_seconds_valid(token, expected_seconds):
+def test_parse_step_size_to_seconds_valid(token, expected_seconds):
     """Should correctly convert step-size tokens with supported units (s, m, h, d)."""
     result = time_utils.parse_duration_to_seconds(token)
     assert result == pytest.approx(expected_seconds)
@@ -497,7 +600,7 @@ def test_parse_duration_to_seconds_valid(token, expected_seconds):
         "  ",
     ],
 )
-def test_parse_duration_to_seconds_invalid(token):
+def test_parse_step_size_to_seconds_invalid(token):
     """Should raise ArgumentTypeError for invalid step-size tokens."""
     with pytest.raises(ValueError):
         time_utils.parse_duration_to_seconds(token)
@@ -813,14 +916,14 @@ def test_format_duration_human_days_and_seconds():
 
 
 def test_parse_duration_multi_component_with_zero_in_middle():
-    """Should reject multi-component duration with zero magnitude when allow_zero=False."""
+    """Reject zero magnitude in a component unless allow_zero is true."""
     # This tests the zero check within the loop (line 322)
     with pytest.raises(ValueError, match="duration must be a positive value"):
         time_utils.parse_duration_to_seconds("1h0m30s")
 
 
 def test_parse_duration_multi_component_with_zero_allowed():
-    """Should allow multi-component duration with zero magnitude when allow_zero=True."""
+    """Allow zero magnitude in a component when allow_zero is true."""
     result = time_utils.parse_duration_to_seconds("1h0m30s", allow_zero=True)
     assert result == pytest.approx(3630.0)  # 1 hour + 0 minutes + 30 seconds
 

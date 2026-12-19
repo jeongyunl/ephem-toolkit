@@ -15,6 +15,8 @@ import ephem_toolkit.core.ccsds.oem as oem
 import ephem_toolkit.core.frame_utils as frame_utils
 import ephem_toolkit.core.time_utils as time_utils
 
+_FRAME_BATCH_SIZE = 4096
+
 
 def convert_to_aer(
     oem_data: oem.CcsdsOem,
@@ -61,7 +63,7 @@ def convert_to_aer(
     reference_lla_rad_m: np.ndarray = np.array([lat_rad, lon_rad, alt_m])
 
     if verbose:
-        print(f"[xform_oem] Ground station:", file=sys.stderr)
+        print("[xform_oem] Ground station:", file=sys.stderr)
         print(f"[xform_oem]   Latitude:  {lat_deg:>10.6f}°", file=sys.stderr)
         print(f"[xform_oem]   Longitude: {lon_deg:>10.6f}°", file=sys.stderr)
         print(f"[xform_oem]   Altitude:  {alt_m:>10.3f} m", file=sys.stderr)
@@ -89,7 +91,8 @@ def convert_to_aer(
 
         # Write output
         dest.write(
-            f"{timestamp_str} {azimuth_deg:>12.6f} {elevation_deg:>12.6f} {range_m:>15.3f}\n"
+            f"{timestamp_str} {azimuth_deg:>12.6f} "
+            f"{elevation_deg:>12.6f} {range_m:>15.3f}\n"
         )
 
     if verbose:
@@ -103,7 +106,8 @@ def convert_ref_frame(
     oem_data: oem.CcsdsOem,
     target_ref_frame_name: str,
     source_ref_frame_override: str | None = None,
-) -> str | None:
+    method: frame_utils.FrameConversionMethod = frame_utils.FrameConversionMethod.AUTO,
+) -> str:
     """Convert OEM state vectors to a new reference frame.
 
     Parameters
@@ -115,48 +119,32 @@ def convert_ref_frame(
     source_ref_frame_override : str | None, optional
         Override the source reference frame name from the OEM file.
         If None, uses the reference frame from the OEM metadata.
+    method : FrameConversionMethod, optional
+        Frame conversion method. Defaults to automatic backend selection.
 
     Returns
     -------
-    str | None
-        Canonical target frame name on success, or ``None`` if a state could
-        not be converted.
+    str
+        Canonical target frame name on success.
     """
 
     # Use override if provided, otherwise use the OEM file's reference frame
-    if source_ref_frame_override:
-        original_reference_frame: frame_utils.Frame = frame_utils.Frame(
-            source_ref_frame_override.upper()
-        )
-    else:
-        original_reference_frame = frame_utils.Frame(oem_data.meta.ref_frame.upper())
-
-    target_reference_frame: frame_utils.Frame = frame_utils.Frame(
-        target_ref_frame_name.upper()
+    original_reference_frame = frame_utils.normalize_frame(
+        source_ref_frame_override or oem_data.meta.ref_frame
     )
+    target_reference_frame = frame_utils.normalize_frame(target_ref_frame_name)
 
-    for state in oem_data.states:
-        epoch_tt_s, state_vector_m = state
-        # Convert state vector to new reference frame
-        converted_state_vector_m: np.ndarray | None = frame_utils.convert_frame(
-            base_frame=original_reference_frame,
-            target_frame=target_reference_frame,
-            epoch_tt_s=epoch_tt_s,
-            input_state_m=state_vector_m,
-        )
-
-        if converted_state_vector_m is None:
-            print(
-                f"Error: Could not convert state at timestamp {epoch_tt_s} "
-                f"from {original_reference_frame.value} to "
-                f"{target_reference_frame.value}. "
-                "Leaving state unchanged.",
-                file=sys.stderr,
-            )
-            return None
-
-        # Update the state in the OEM data
-        state[1][:] = converted_state_vector_m
+    convert = frame_utils.bind_frame_conversion_batch(
+        original_reference_frame, target_reference_frame, method=method
+    )
+    converted_states = []
+    for start in range(0, len(oem_data.states), _FRAME_BATCH_SIZE):
+        batch = oem_data.states[start : start + _FRAME_BATCH_SIZE]
+        epochs = np.asarray([epoch for epoch, _ in batch], dtype=float)
+        states = np.stack([state for _, state in batch])
+        converted_states.extend(convert(epochs, states))
+    for state, converted_state in zip(oem_data.states, converted_states):
+        state[1][:] = converted_state
 
     return target_reference_frame.value
 

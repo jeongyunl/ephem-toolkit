@@ -482,7 +482,7 @@ sequenceDiagram
 
 Measure lookup count, interpolation count, exact-sample count, support-window rebuild count,
 station-metric cost, and frame-conversion cost per pass. Compare one station against a view with
-many stations and open pass-ground-track/profile views. The main optimization targets are
+many stations and open station profile views. The main optimization targets are
 deduplicating identical epochs, caching nearby windows, batching states, and preventing stale
 station tiers from surviving a policy change.
 

@@ -11,12 +11,13 @@ import re
 
 import ephem_toolkit.core.cli as cli
 import ephem_toolkit.core.time_utils as time_utils
-
+from ephem_toolkit.core.backend import Backend
 from ephem_toolkit.core.propagator.numerical import (
     DEFAULT_INTEGRATOR_METHOD,
     INTEGRATOR_METHOD_DESCRIPTIONS,
     SUPPORTED_INTEGRATOR_METHODS,
 )
+
 from .constants import (
     DEFAULT_CUBESAT_AVERAGE_PROJECTION_AREA_M2,
     DEFAULT_EARTH_SPHERICAL_HARMONIC_GRAVITY_DEGREE,
@@ -34,6 +35,7 @@ class PropagateOrbitArgs(argparse.Namespace):
     """Typed argument namespace for the orbit propagation CLI."""
 
     input_opm: str
+    backend: Backend | None
     """Input OPM path or '-' for stdin."""
     duration: float
     """Simulation duration in seconds."""
@@ -582,6 +584,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=True,
         help="Enable or disable Mars point-mass gravity perturbation (default: on).",
     )
+    cli.add_backend_argument(cli_parser)
     return cli_parser
 
 

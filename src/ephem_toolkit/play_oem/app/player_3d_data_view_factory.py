@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 
+from ...core.optional_dependencies import install_command
 from ..views import trajectory3d
 from ..views.trajectory3d import selection as trajectory3d_selection
 from .player_app_state import PlayerAppState
@@ -39,8 +40,8 @@ class Player3dViewFactoryMixin:
             if self._requested_3d_backend == "vtk":
                 raise RuntimeError(
                     "the requested VTK 3D backend is unavailable: "
-                    f"{error}. Install it with "
-                    '`pip install "ephem-toolkit[playback,vtk]"`.'
+                    f"{error}. Check graphics support and install VTK with "
+                    f"{install_command('vtk')}."
                 ) from error
             print(
                 "Warning: VTK 3D backend is unavailable "

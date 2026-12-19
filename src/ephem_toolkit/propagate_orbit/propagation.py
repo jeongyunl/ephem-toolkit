@@ -14,8 +14,8 @@ import ephem_toolkit.core.time_utils as time_utils
 from ephem_toolkit.core.propagator.base import OutputMode
 from ephem_toolkit.core.propagator.numerical import (
     NumericalInitialState,
-    NumericalPropagator,
     NumericalPropagatorConfig,
+    create_numerical_propagator,
 )
 
 from .output_handling import write_dependent_variables_csv, write_state_history_oem
@@ -51,15 +51,14 @@ def run_propagation(
     None
         Writes outputs to specified paths and may exit on error.
     """
-    propagator = NumericalPropagator(config, initial_state)
+    propagator = create_numerical_propagator(config, initial_state)
     trajectory = propagator.propagate_to(target_epoch_s, output=OutputMode.TRAJECTORY)
     if trajectory is None:
         raise RuntimeError("Propagation did not produce a trajectory.")
 
     state_history = {epoch_s: state for epoch_s, state in trajectory}
-    dep_var_dict = propagator.dependent_variable_dictionary
-    dependent_variables_to_save = propagator.dependent_variable_save_settings
-    if dep_var_dict is None or dependent_variables_to_save is None:
+    dependent_variables = propagator.dependent_variables
+    if dependent_variables is None:
         raise RuntimeError(
             "Propagation output did not retain dependent-variable metadata."
         )
@@ -100,8 +99,7 @@ def run_propagation(
         try:
             write_dependent_variables_csv(
                 output_dep_vars_path,
-                dep_var_dict,
-                dependent_variables_to_save,
+                dependent_variables,
             )
             print(f"Dependent variables saved to: {output_dep_vars_path}")
         except OSError as exc:

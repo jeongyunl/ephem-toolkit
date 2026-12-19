@@ -4,12 +4,12 @@ The `tle-info` utility displays TLE parameters and derived orbital elements for 
 
 ## Overview
 
-For each input file, the command loads the TLE using TudatPy's SGP4 support and reports the epoch, TLE parameters, Cartesian state, and osculating Keplerian elements.
+For each input file, the command uses the selected SGP4 provider and reports the epoch, TLE parameters, Cartesian state, and osculating Keplerian elements.
 
 ## Synopsis
 
 ```bash
-tle-info <tle_file> [<tle_file> ...]
+tle-info [--backend {auto,tudatpy,astropy}] <tle_file> [<tle_file> ...]
 ```
 
 ## Options
@@ -17,13 +17,14 @@ tle-info <tle_file> [<tle_file> ...]
 | Option | Description |
 |--------|-------------|
 | `<tle_file>` | Path to one or more TLE files to process. |
+| `--backend {auto,tudatpy,astropy}` | Select the computation backend; the default follows the configured or automatic selection. |
 | `-h`, `--help` | Show the help message and exit. |
 
 ## Behavior
 
 - Reads each TLE file and extracts its orbital parameters.
-- Loads the TLE through TudatPy's SGP4 ephemeris support.
-- Loads SPICE kernels for time conversion and Earth orientation data.
+- Uses TudatPy SGP4, or Astropy with the required `sgp4` package.
+- Uses local SPICE kernels with TudatPy, or local IERS data with Astropy.
 - Converts TLE mean elements to osculating Keplerian elements.
 - Computes the Cartesian state at the TLE reference epoch.
 
@@ -73,11 +74,12 @@ tle-info --help
 
 ## Requirements
 
-The command requires TudatPy with SGP4 support, SPICE kernels available through
-the project utilities, and valid two-line element files.
-
-The implementation uses the local `ephem_toolkit.core.kepler` and
-`ephem_toolkit.core.spice_utils` modules.
+The command requires valid two-line element files and either TudatPy with local
+SPICE kernels or Astropy and `sgp4` with covered offline IERS data.
+The Astropy provider uses the toolkit's WGS-84 Earth gravitational parameter
+for osculating elements, while TudatPy uses its SPICE Earth parameter. It
+rejects UTC leap-second instants and Alpha-5 catalog numbers are not supported
+by the toolkit TLE parser.
 
 ## Related Tools
 

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from ephem_toolkit.core.cli import backend_context
+
 from .propagate_omm_cli import build_arg_parser, parse_arguments
 from .propagation import (
     propagate_omm_dsst,
@@ -18,6 +20,12 @@ from .propagation import (
 def main(argv=None) -> int:
     """Execute the OMM propagation workflow."""
     cli_args = parse_arguments(build_arg_parser(), argv)
+    with backend_context(cli_args.backend):
+        return _run(cli_args)
+
+
+def _run(cli_args) -> int:
+    """Run propagation with the selected backend bound."""
 
     import datetime as dt
 

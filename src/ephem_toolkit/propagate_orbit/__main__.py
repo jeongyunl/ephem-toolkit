@@ -26,6 +26,8 @@ library initialisation until the point where it is actually required.
 
 from __future__ import annotations
 
+from ephem_toolkit.core.cli import backend_context
+
 from . import propagate_orbit_cli
 
 
@@ -33,7 +35,11 @@ def main(argv=None) -> None:
     """Main entry point for orbit propagation."""
     cli_parser = propagate_orbit_cli.build_arg_parser()
     cli_args = propagate_orbit_cli.parse_arguments(cli_parser, argv)
+    with backend_context(cli_args.backend):
+        _run(cli_args)
 
+
+def _run(cli_args: propagate_orbit_cli.PropagateOrbitArgs) -> None:
     import warnings
 
     # Suppress warnings that tudatpy / urllib3 may emit on import.
@@ -46,9 +52,7 @@ def main(argv=None) -> None:
     import contextlib
     import sys
 
-    from . import input_handling
-    from . import output_handling
-    from . import propagation
+    from . import input_handling, output_handling, propagation
 
     config, initial_state, target_epoch_s = input_handling.build_propagation_inputs(
         cli_args
