@@ -172,6 +172,7 @@ def test_initial_state_nonzero_epoch() -> None:
 # ===================================================================
 
 
+@pytest.mark.requires_tudatpy
 def test_numerical_propagator_get_initial_epoch_s() -> None:
     """get_initial_epoch_s returns initial_state.epoch_s."""
     config = make_config()
@@ -185,6 +186,7 @@ def test_numerical_propagator_rejects_unsupported_backend() -> None:
         create_numerical_propagator(make_config(), make_initial_state())
 
 
+@pytest.mark.requires_tudatpy
 def test_numerical_propagator_reference_epoch_at_construction() -> None:
     """reference_epoch_s equals initial epoch immediately after construction."""
     config = make_config()
@@ -193,6 +195,7 @@ def test_numerical_propagator_reference_epoch_at_construction() -> None:
     assert prop.reference_epoch_s == 5000.0
 
 
+@pytest.mark.requires_tudatpy
 def test_numerical_propagator_initial_epoch_fixed_after_set_initial_state() -> None:
     """get_initial_epoch_s does not change after set_initial_state with new epoch."""
     config = make_config()
@@ -207,6 +210,7 @@ def test_numerical_propagator_initial_epoch_fixed_after_set_initial_state() -> N
     assert prop.reference_epoch_s == 9999.0
 
 
+@pytest.mark.requires_tudatpy
 def test_numerical_propagator_stores_config() -> None:
     """NumericalPropagator stores config correctly."""
     config = make_config(satellite_name="MySat", satellite_mass_kg=50.0)
@@ -216,6 +220,7 @@ def test_numerical_propagator_stores_config() -> None:
     assert prop._config.satellite_mass_kg == 50.0
 
 
+@pytest.mark.requires_tudatpy
 def test_numerical_propagator_stores_dependent_variable_metadata() -> None:
     """Dependent-variable samples are unavailable before a run."""
     config = make_config()
@@ -224,6 +229,7 @@ def test_numerical_propagator_stores_dependent_variable_metadata() -> None:
     assert prop.dependent_variables is None
 
 
+@pytest.mark.requires_tudatpy
 def test_numerical_propagator_state_history_aliases_internal_list() -> None:
     """state_history exposes the stored list directly for the current contract."""
     config = make_config()
@@ -249,6 +255,7 @@ def test_numerical_propagator_state_history_aliases_internal_list() -> None:
     assert prop._state_history[0][1][0] == -123.0
 
 
+@pytest.mark.requires_tudatpy
 def test_numerical_propagator_initial_state_set_flag() -> None:
     """_initial_state_set is True after construction."""
     config = make_config()

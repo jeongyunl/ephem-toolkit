@@ -7,6 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from ephem_toolkit.core.ccsds.opm import (
     CcsdsOpm,
@@ -181,6 +182,7 @@ def test_opm_to_tle_composes_kepler_propagation_and_sgp4_fit(tmp_path: Path) -> 
     assert report["diagnostics"]["n_records"] == 25
 
 
+@pytest.mark.requires_tudatpy
 def test_opm_to_tle_composes_numerical_propagation_and_sgp4_fit(tmp_path: Path) -> None:
     source = _write_j2000_opm(tmp_path)
     reference_oem = tmp_path / "numerical-reference.oem"

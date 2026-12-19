@@ -196,6 +196,7 @@ def test_opm_to_omm_composes_kepler_propagation_and_dsst_fit(tmp_path: Path) -> 
     )
 
 
+@pytest.mark.requires_tudatpy
 def test_opm_to_omm_composes_numerical_propagation_and_dsst_fit(tmp_path: Path) -> None:
     """Propagate an OPM numerically, then fit the Cartesian arc to DSST elements."""
     source_opm, reference_oem = _write_numerical_reference_oem(tmp_path)
@@ -255,6 +256,7 @@ def test_opm_to_omm_composes_numerical_propagation_and_dsst_fit(tmp_path: Path) 
         ("sgp4", "SGP/SGP4", "TEME", "SGP4"),
     ],
 )
+@pytest.mark.requires_tudatpy
 def test_opm_numerical_fit_variants_preserve_metadata(
     tmp_path: Path,
     fit_model: str,

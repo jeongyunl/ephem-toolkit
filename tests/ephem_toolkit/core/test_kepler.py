@@ -490,6 +490,7 @@ def tudatpy_tle_round_trip():
     }
 
 
+@pytest.mark.requires_tudatpy
 def test_round_trip_tle_cartesian_to_keplerian_vs_tudatpy(
     tudatpy_tle_round_trip,
 ) -> None:
@@ -538,6 +539,7 @@ def test_round_trip_tle_cartesian_to_keplerian_vs_tudatpy(
     ), "True anomaly mismatch between core.kepler and tudatpy"
 
 
+@pytest.mark.requires_tudatpy
 def test_round_trip_keplerian_to_cartesian_vs_tudatpy(tudatpy_tle_round_trip) -> None:
     """Round-trip: Keplerian (tudatpy) -> Cartesian (core.kepler).
 
@@ -562,6 +564,7 @@ def test_round_trip_keplerian_to_cartesian_vs_tudatpy(tudatpy_tle_round_trip) ->
     assert vel_err < 1e-6, f"Velocity round-trip error too large: {vel_err:.6e} m/s"
 
 
+@pytest.mark.requires_tudatpy
 def test_round_trip_tle_osculating_vs_tudatpy_keplerian(tudatpy_tle_round_trip) -> None:
     """Compare core.convert_tle.tle_to_osculating_keplerian with tudatpy's
     Keplerian elements derived from the SGP4 Cartesian state.

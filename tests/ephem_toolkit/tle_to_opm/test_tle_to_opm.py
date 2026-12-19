@@ -27,6 +27,7 @@ def test_tle_to_opm_requires_numerical_fit_model() -> None:
     assert error.value.code == 2
 
 
+@pytest.mark.requires_tudatpy
 def test_tle_to_opm_preserves_identity_and_records_sgp4_provenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

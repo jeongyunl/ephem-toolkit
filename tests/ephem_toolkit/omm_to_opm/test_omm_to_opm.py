@@ -97,6 +97,7 @@ def _capture_intermediate_oem(monkeypatch) -> list[CcsdsOem]:
     return captured
 
 
+@pytest.mark.requires_tudatpy
 def test_sgp4_omm_to_opm_preserves_source_comments_in_serialized_header(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -204,6 +205,7 @@ def test_omm_to_opm_requires_numerical_fit_model() -> None:
     assert error.value.code == 2
 
 
+@pytest.mark.requires_tudatpy
 def test_omm_to_opm_preserves_source_comments_in_serialized_header(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -278,6 +280,7 @@ def test_omm_to_opm_preserves_source_comments_in_serialized_header(
 
 
 @pytest.mark.parametrize("theory", ["2B", "BROUWER-LYDDANE"])
+@pytest.mark.requires_tudatpy
 def test_kepler_theory_omm_to_opm_preserves_metadata(
     tmp_path: Path, monkeypatch, theory: str
 ) -> None:

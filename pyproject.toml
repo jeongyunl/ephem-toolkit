@@ -93,6 +93,7 @@ select = ["E", "F", "I"]
 addopts = "--import-mode=importlib -m 'not accuracy'"
 markers = [
     "accuracy: numerical accuracy tests (run with: pytest -m accuracy)",
+    "requires_tudatpy: test requires the optional tudatpy backend",
 ]
 
 [build-system]
